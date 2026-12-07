@@ -1,0 +1,9 @@
+//go:build client
+
+package main
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// CLI is the client, which has no commands yet
+type CLI struct{}

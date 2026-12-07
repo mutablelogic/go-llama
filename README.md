@@ -23,6 +23,8 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `sys/whisper` contains native bindings to whisper.cpp
 - `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
 - `sys/ggml` loads ggml's backends and lists their devices
+- `cache` downloads and loads models and voices, with an HTTP API (`cache/httphandler`)
+- `cmd/gollama` is the server
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
 ### Building
@@ -40,6 +42,14 @@ Set `PREFIX` to install them elsewhere, or to use libraries already installed, s
   GPU backends are loaded at runtime, so one binary runs on CPU, CUDA or Vulkan.
 - **macOS:** Metal is built in.
 - Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
+
+Build the server with `make build`, then run it with a cache directory which exists:
+
+~~~bash
+build/gollama run --cache.path ~/models
+~~~
+
+`make client` builds `gollama` without the server, which needs none of the libraries.
 
 Run `go vet` and the tests with `make test`, or the tests with the race detector with `make race-test`.
 The tests download models, once, to the user cache directory:

@@ -26,6 +26,26 @@ endif
 # Test flags, such as -short to skip the tests which download models
 TEST_FLAGS ?=
 
+# Version, from the git tag and branch
+VERSION_PKG = github.com/mutablelogic/go-server/pkg/version
+BUILD_LD_FLAGS += -X $(VERSION_PKG).GitTag=$(shell git describe --tags --always)
+BUILD_LD_FLAGS += -X $(VERSION_PKG).GitBranch=$(shell git name-rev HEAD --name-only --always)
+BUILD_FLAGS = -ldflags "-s -w ${BUILD_LD_FLAGS}"
+
+#####################################################################
+# BUILD
+
+# Build the gollama server into BUILD_DIR
+build: go-dep $(LIBS_PC)
+	@echo "Build gollama"
+	@${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/gollama ./cmd/gollama
+
+# Build gollama without the server, with the "client" tag, which needs none
+# of the libraries
+client: go-dep
+	@echo "Build gollama client"
+	@CGO_ENABLED=0 ${GO} build -tags client ${BUILD_FLAGS} -o ${BUILD_DIR}/gollama ./cmd/gollama
+
 #####################################################################
 # LIBRARIES
 
@@ -60,6 +80,7 @@ test: vet
 vet: go-dep $(LIBS_PC)
 	@echo "Vet"
 	@${GO} vet ./...
+	@CGO_ENABLED=0 ${GO} vet -tags client ./cmd/...
 
 unit-test: go-dep $(LIBS_PC)
 	@echo "Unit tests"
@@ -72,7 +93,7 @@ race-test: go-dep $(LIBS_PC)
 #####################################################################
 # THIRD PARTY DEPENDENCIES
 
-.PHONY: libs test vet unit-test race-test tidy submodule submodule-clean cmake-dep git-dep go-dep clean
+.PHONY: build client libs test vet unit-test race-test tidy submodule submodule-clean cmake-dep git-dep go-dep clean
 
 # Submodule checkout, at the pinned commits
 submodule: git-dep
