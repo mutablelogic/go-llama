@@ -1,6 +1,9 @@
 package schema
 
 import (
+	"net/url"
+	"strconv"
+
 	// Packages
 	types "github.com/mutablelogic/go-server/pkg/types"
 )
@@ -32,6 +35,39 @@ type ModelList struct {
 	ModelListRequest
 	Count uint64   `json:"count" help:"How many models match the filters" example:"42"`
 	Body  []*Model `json:"body,omitempty" help:"The models"`
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// QUERY
+
+// Query returns the offset and limit as a URL's query, without those which
+// aren't set
+func (r OffsetLimit) Query() url.Values {
+	values := url.Values{}
+	if r.Offset > 0 {
+		values.Set("offset", strconv.FormatUint(r.Offset, 10))
+	}
+	if r.Limit != nil {
+		values.Set("limit", strconv.FormatUint(*r.Limit, 10))
+	}
+	return values
+}
+
+// Query returns the request as a URL's query, without the filters which
+// aren't set
+func (r ModelListRequest) Query() url.Values {
+	values := r.OffsetLimit.Query()
+	set := func(key, value string) {
+		if value != "" {
+			values.Set(key, value)
+		}
+	}
+	set("status", string(r.Status))
+	set("family", r.Family)
+	set("engine", string(r.Engine))
+	set("capability", r.Capability)
+	set("repo", r.Repo)
+	return values
 }
 
 ///////////////////////////////////////////////////////////////////////////////

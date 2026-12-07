@@ -1,3 +1,5 @@
+//go:build !client
+
 package cmd
 
 import (
@@ -10,3 +12,6 @@ import (
 func (flags *Flags) Engines(ctx server.Cmd) ([]llama.Engine, error) {
 	return flags.engines(ctx)
 }
+
+// Size is size, for the tests
+var Size = size
