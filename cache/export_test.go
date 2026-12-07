@@ -13,3 +13,6 @@ func ParseSource(url string) (*Source, error) {
 	}
 	return &Source{URL: src.url.String(), Repo: src.repo, Variant: src.variant, File: src.file, Path: src.path()}, nil
 }
+
+// CommonModels returns the common models, for the tests
+var CommonModels = commonModels

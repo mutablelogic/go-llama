@@ -14,7 +14,7 @@ func Test_Model_001(t *testing.T) {
 	// The JSON of a model with its files
 	assert := assert.New(t)
 	model := schema.Model{
-		Path:    "ggml-org/Kokoro-82M-GGUF/Q8_0",
+		Path:    "ggml-org/Kokoro-82M-GGUF/Kokoro-82M-Q8_0",
 		Repo:    "ggml-org/Kokoro-82M-GGUF",
 		Family:  "Kokoro",
 		Variant: "Q8_0",
@@ -27,7 +27,7 @@ func Test_Model_001(t *testing.T) {
 	data, err := json.Marshal(model)
 	assert.NoError(err)
 	assert.JSONEq(`{
-		"path": "ggml-org/Kokoro-82M-GGUF/Q8_0",
+		"path": "ggml-org/Kokoro-82M-GGUF/Kokoro-82M-Q8_0",
 		"repo": "ggml-org/Kokoro-82M-GGUF",
 		"family": "Kokoro",
 		"variant": "Q8_0",

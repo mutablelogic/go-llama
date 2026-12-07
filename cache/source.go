@@ -34,6 +34,9 @@ const (
 // between separators, before the extension
 var reQuant = regexp.MustCompile(`(?i)(?:^|[-_.])((?:I?Q\d+(?:_[A-Z0-9]+)*)|BF16|F16|F32)(?:[-_.][^.]*)?\.[a-z0-9]+$`)
 
+// The part number of a split file, such as -00001-of-00003
+var reSplit = regexp.MustCompile(`-\d{5}-of-\d{5}$`)
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
@@ -121,12 +124,17 @@ func parseHTTPURL(u *url.URL) (*source, error) {
 }
 
 // path returns the directory of the model in the cache: the repository,
-// and the variant, when there is one
+// and the file's name without its extension, or the part number of a split
+// file, so a repository can hold several models
 func (s *source) path() string {
-	if s.variant == "" {
-		return s.repo
-	}
-	return path.Join(s.repo, s.variant)
+	return path.Join(s.repo, stemOf(s.file))
+}
+
+// stemOf returns a file's name without its extension, or the part number of
+// a split file, such as -00001-of-00003
+func stemOf(name string) string {
+	name = strings.TrimSuffix(name, path.Ext(name))
+	return reSplit.ReplaceAllString(name, "")
 }
 
 // variantOf returns the quantization in a file's name, in upper case, or

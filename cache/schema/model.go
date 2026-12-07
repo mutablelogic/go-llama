@@ -14,31 +14,39 @@ import (
 
 // ModelMeta is what can be changed about a model
 type ModelMeta struct {
+	Description string `json:"description,omitempty" help:"What the model is, and what it's good for" optional:""`
 }
 
-// Model is a model in the cache, which is a directory of its files. Each
-// variant of a repository, such as a quantization, is a model of its own,
-// and the models of a repository are grouped by it. The family is the base
+// Model is a model in the cache, which is a directory of its files, named
+// after its model file. Each variant of a model, such as a quantization, is a
+// model of its own, and the models of a repository are grouped by it. The family is the base
 // name of the model, such as Qwen3-TTS, whichever repository it's from.
 type Model struct {
 	ModelMeta
-	Path      string      `json:"path" readonly:"" help:"Directory of the model, relative to the cache's directory" example:"ggml-org/Kokoro-82M-GGUF/Q8_0"`
-	Repo      string      `json:"repo,omitempty" readonly:"" help:"Repository the model is from" example:"ggml-org/Kokoro-82M-GGUF"`
-	Family    string      `json:"family,omitempty" readonly:"" help:"Family of the model, which is its base name, from the model's metadata" example:"Kokoro"`
-	Variant   string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
-	Files     []ModelFile `json:"files,omitempty" readonly:"" help:"Files of the model"`
-	CreatedAt time.Time   `json:"created_at,omitzero" readonly:"" help:"When the model was added to the cache"`
+	Path         string      `json:"path" readonly:"" help:"Directory of the model, relative to the cache's directory" example:"ggml-org/Kokoro-82M-GGUF/Kokoro-82M-Q8_0"`
+	Repo         string      `json:"repo,omitempty" readonly:"" help:"Repository the model is from" example:"ggml-org/Kokoro-82M-GGUF"`
+	Family       string      `json:"family,omitempty" readonly:"" help:"Family of the model, which is its base name, from the model's metadata" example:"Kokoro"`
+	Status       ModelStatus `json:"status,omitempty" readonly:"" help:"Whether the model is available to download, in the cache, or loaded" enum:"available,cached,loaded"`
+	Capabilities []string    `json:"capabilities,omitempty" readonly:"" help:"What the model can do, such as chat, embedding, transcribe or speech"`
+	Variant      string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
+	Files        []ModelFile `json:"files,omitempty" readonly:"" help:"Files of the model"`
+	CreatedAt    time.Time   `json:"created_at,omitzero" readonly:"" help:"When the model was added to the cache"`
 }
 
 // ModelFile is a file of a model, in its directory
 type ModelFile struct {
 	Name string   `json:"name" readonly:"" help:"Name of the file, in the model's directory" example:"Kokoro-82M-Q8_0.gguf"`
-	Size int64    `json:"size" readonly:"" help:"Size of the file, in bytes"`
+	Size int64    `json:"size,omitempty" readonly:"" help:"Size of the file, in bytes, or zero when it isn't in the cache"`
+	URL  string   `json:"url,omitempty" readonly:"" help:"Where the file is downloaded from" example:"hf://ggml-org/Kokoro-82M-GGUF/Kokoro-82M-Q8_0.gguf"`
 	Type FileType `json:"type" readonly:"" help:"What the file is" enum:"model,mmproj,voice,vad"`
 }
 
 // FileType is what a model's file is
 type FileType string
+
+// ModelStatus is whether a model is available to download, in the cache, or
+// loaded
+type ModelStatus string
 
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
@@ -48,6 +56,12 @@ const (
 	FileMMProj FileType = "mmproj" // Multimodal projector, for audio or image input, and text to speech
 	FileVoice  FileType = "voice"  // Voice for text to speech, such as a speaker reference
 	FileVAD    FileType = "vad"    // Voice activity detection model, for speech to text
+)
+
+const (
+	ModelAvailable ModelStatus = "available" // A common model, which isn't in the cache
+	ModelCached    ModelStatus = "cached"    // In the cache
+	ModelLoaded    ModelStatus = "loaded"    // In the cache, and loaded
 )
 
 ///////////////////////////////////////////////////////////////////////////////

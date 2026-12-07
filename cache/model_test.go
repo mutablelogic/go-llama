@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	// Packages
 	cache "github.com/mutablelogic/go-llama/cache"
@@ -65,10 +66,10 @@ func Test_LoadModel_001(t *testing.T) {
 	}
 
 	// The model
-	assert.Equal("127.0.0.1/org/repo/Q8_0", model.Path)
+	assert.Equal("127.0.0.1/org/repo/stories-Q8_0", model.Path)
 	assert.Equal("127.0.0.1/org/repo", model.Repo)
 	assert.Equal("Q8_0", model.Variant)
-	assert.Equal([]schema.ModelFile{{Name: "stories-Q8_0.gguf", Size: int64(len(want)), Type: schema.FileModel}}, model.Files)
+	assert.Equal([]schema.ModelFile{{Name: "stories-Q8_0.gguf", Size: int64(len(want)), Type: schema.FileModel, URL: srv.URL + "/org/repo/stories-Q8_0.gguf"}}, model.Files)
 	assert.False(model.CreatedAt.IsZero())
 
 	// The progress, at the start and end at least
@@ -151,5 +152,147 @@ func Test_LoadModel_005(t *testing.T) {
 	assert.Equal("ggml-org/tiny-voca-GGUF/F32", model.Path)
 	if assert.Len(model.Files, 1) {
 		assert.Greater(model.Files[0].Size, int64(10_000_000))
+	}
+}
+
+func Test_ListModels_001(t *testing.T) {
+	// An empty cache lists the common models, as available, sorted by path
+	assert := assert.New(t)
+	manager := newManager(t)
+	models, err := manager.ListModels(context.Background())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.NotEmpty(models)
+	for i, model := range models {
+		assert.Equal(schema.ModelAvailable, model.Status, model.Path)
+		if i > 0 {
+			assert.Less(models[i-1].Path, model.Path)
+		}
+	}
+}
+
+func Test_ListModels_002(t *testing.T) {
+	// A downloaded model is listed as cached
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	models, err := manager.ListModels(context.Background())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	var found *schema.Model
+	for _, model := range models {
+		if model.Path == loaded.Path {
+			found = model
+		}
+	}
+	if assert.NotNil(found) {
+		assert.Equal(schema.ModelCached, found.Status)
+		assert.Equal(loaded.Files, found.Files)
+		assert.Equal(loaded.CreatedAt, found.CreatedAt)
+	}
+}
+
+func Test_ListModels_003(t *testing.T) {
+	// A cached common model is listed once, as cached, with the common
+	// model's family, description and capabilities
+	assert := assert.New(t)
+	manager := newManager(t)
+	common, err := cache.CommonModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := common[len(common)-1]
+
+	// Write its manifest, as if it were downloaded
+	dir := filepath.Join(manager.Path(), filepath.FromSlash(want.Path))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(schema.Model{Repo: want.Repo, Variant: want.Variant, Files: []schema.ModelFile{{Name: want.Files[0].Name, Size: 1, Type: schema.FileModel}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".model.json"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	models, err := manager.ListModels(context.Background())
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	var found []*schema.Model
+	for _, model := range models {
+		if model.Path == want.Path {
+			found = append(found, model)
+		}
+	}
+	if assert.Len(found, 1) {
+		assert.Equal(schema.ModelCached, found[0].Status)
+		assert.Equal(want.Family, found[0].Family)
+		assert.Equal(want.Description, found[0].Description)
+		assert.Equal(want.Capabilities, found[0].Capabilities)
+		assert.Equal(int64(1), found[0].Files[0].Size)
+	}
+}
+
+func commonModels(t *testing.T) []*schema.Model {
+	t.Helper()
+	models, err := cache.CommonModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return models
+}
+
+func Test_Models_001(t *testing.T) {
+	// Each common model has a family, capabilities, a description, and files
+	// whose URLs are models' URLs, and a directory of its own
+	paths := map[string]string{}
+	for _, model := range commonModels(t) {
+		t.Run(model.Files[0].Name, func(t *testing.T) {
+			assert := assert.New(t)
+			assert.NotEmpty(model.Path)
+			assert.Empty(paths[model.Path], "same directory as %s", paths[model.Path])
+			paths[model.Path] = model.Files[0].Name
+			assert.Equal(schema.ModelAvailable, model.Status)
+			assert.NotEmpty(model.Family)
+			assert.NotEmpty(model.Capabilities)
+			assert.NotEmpty(model.Description)
+			assert.Contains([]schema.FileType{schema.FileModel, schema.FileVAD}, model.Files[0].Type, "the first file is the model")
+			for _, file := range model.Files {
+				assert.Contains([]schema.FileType{schema.FileModel, schema.FileMMProj, schema.FileVoice, schema.FileVAD}, file.Type)
+				assert.NotEmpty(file.Name)
+				assert.Zero(file.Size)
+			}
+		})
+	}
+}
+
+func Test_Models_002(t *testing.T) {
+	// Each common model's files exist
+	if testing.Short() {
+		t.Skip("skipping requests in short mode")
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	for _, model := range commonModels(t) {
+		for _, file := range model.Files {
+			t.Run(file.URL, func(t *testing.T) {
+				req, err := http.NewRequestWithContext(context.Background(), http.MethodHead, file.URL, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				assert.Equal(t, http.StatusOK, resp.StatusCode)
+			})
+		}
 	}
 }

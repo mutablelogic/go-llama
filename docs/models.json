@@ -1,177 +1,143 @@
 [
   {
-    "name": "parakeet-tdt-0.6b-v3",
     "family": "Parakeet",
-    "group": "parakeet",
     "capabilities": ["transcribe"],
     "description": "NVIDIA Parakeet TDT 0.6B v3: fast, accurate speech to text in 25 European languages, with punctuation and word timestamps",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_0.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_0.bin"}
     ]
   },
   {
-    "name": "whisper-tiny",
     "family": "Whisper",
-    "group": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper tiny: the smallest and fastest multilingual model, for testing and low-power devices",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"}
     ]
   },
   {
-    "name": "whisper-base",
     "family": "Whisper",
-    "group": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper base: small multilingual model, faster than real time on a CPU",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"}
     ]
   },
   {
-    "name": "whisper-small",
     "family": "Whisper",
-    "group": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper small: multilingual, a good balance of speed and accuracy on a CPU",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"}
     ]
   },
   {
-    "name": "whisper-medium",
     "family": "Whisper",
-    "group": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper medium: multilingual, more accurate, best with a GPU",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin"}
     ]
   },
   {
-    "name": "whisper-large-v3-turbo",
     "family": "Whisper",
-    "group": "whisper",
     "capabilities": ["transcribe"],
     "description": "OpenAI Whisper large v3 turbo: near large-v3 accuracy in 99 languages at several times the speed; doesn't translate",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin" }
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"}
     ]
   },
   {
-    "name": "silero-vad",
     "family": "Silero VAD",
-    "group": "whisper",
     "capabilities": ["vad"],
     "description": "Silero voice activity detection v6.2: finds speech in audio, so whisper.cpp skips silence",
     "files": [
-      { "type": "vad", "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin" }
+      {"type": "vad", "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"}
     ]
   },
   {
-    "name": "llama-3.2-1b-instruct",
     "family": "Llama-3.2",
-    "group": "llama",
     "capabilities": ["chat"],
     "description": "Meta Llama 3.2 1B Instruct: small chat model with tool calling, 128K context",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf" }
+      {"type": "model", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"}
     ]
   },
   {
-    "name": "qwen3-0.6b",
     "family": "Qwen3",
-    "group": "llama",
     "capabilities": ["chat", "reasoning"],
     "description": "Qwen3 0.6B: very small multilingual chat model, which can think before it answers",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf"}
     ]
   },
   {
-    "name": "gemma-3-1b-it",
     "family": "Gemma-3",
-    "group": "llama",
     "capabilities": ["chat"],
     "description": "Google Gemma 3 1B instruction tuned: small multilingual chat model, 32K context",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf"}
     ]
   },
   {
-    "name": "gemma-3-4b-it",
     "family": "Gemma-3",
-    "group": "llama",
     "capabilities": ["chat", "vision"],
     "description": "Google Gemma 3 4B instruction tuned: multilingual chat model which also reads images, 128K context",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf" },
-      { "type": "mmproj", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/mmproj-model-f16.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/mmproj-model-f16.gguf"}
     ]
   },
   {
-    "name": "embeddinggemma-300m",
     "family": "EmbeddingGemma",
-    "group": "llama",
     "capabilities": ["embedding"],
     "description": "Google EmbeddingGemma 300M: multilingual text embeddings, for search and retrieval",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf"}
     ]
   },
   {
-    "name": "all-minilm-l6-v2",
     "family": "all-MiniLM-L6-v2",
-    "group": "llama",
     "capabilities": ["embedding"],
     "description": "all-MiniLM-L6-v2: tiny, fast English sentence embeddings (384 dimensions)",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q4_K_M.gguf" }
+      {"type": "model", "url": "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q4_K_M.gguf"}
     ]
   },
   {
-    "name": "kokoro-82m",
     "family": "Kokoro",
-    "group": "llama-tts",
     "capabilities": ["speech"],
     "description": "Kokoro 82M: natural English text to speech (US and UK), with many voices, from phonemes; no voice cloning",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf" },
-      { "type": "mmproj", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf"}
     ]
   },
   {
-    "name": "soprano-1.1-80m",
     "family": "Soprano",
-    "group": "llama-tts",
     "capabilities": ["speech"],
     "description": "Soprano 1.1 80M: fast English text to speech with one voice; the whole utterance is generated before it plays",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/Soprano-1.1-80M-Q8_0.gguf" },
-      { "type": "mmproj", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/mmproj-Soprano-1.1-80M-F16.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/Soprano-1.1-80M-Q8_0.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/mmproj-Soprano-1.1-80M-F16.gguf"}
     ]
   },
   {
-    "name": "qwen3-tts-1.7b",
     "family": "Qwen3-TTS",
-    "group": "llama-tts",
     "capabilities": ["speech", "voice-clone"],
     "description": "Qwen3-TTS 1.7B: multilingual text to speech which clones a voice from a short sample, and streams; slow without a GPU",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf" },
-      { "type": "mmproj", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"}
     ]
   },
   {
-    "name": "tiny-voca",
     "family": "tiny-voca",
-    "group": "llama-tts",
     "capabilities": ["speech"],
     "description": "tiny-voca: a very small text to speech model, for testing the pipeline rather than for listening",
     "files": [
-      { "type": "model", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/tiny-voca-F32.gguf" },
-      { "type": "mmproj", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/mmproj-tiny-voca-F32.gguf" }
+      {"type": "model", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/tiny-voca-F32.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/mmproj-tiny-voca-F32.gguf"}
     ]
   }
 ]

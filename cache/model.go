@@ -3,8 +3,12 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	// Packages
@@ -55,7 +59,7 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		Repo:    src.repo,
 		Variant: src.variant,
 		Files: []schema.ModelFile{
-			{Name: src.file, Size: size, Type: schema.FileModel},
+			{Name: src.file, Size: size, Type: schema.FileModel, URL: url},
 		},
 		CreatedAt: time.Now().UTC().Truncate(time.Second),
 	}
@@ -67,8 +71,101 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 	return model, nil
 }
 
+// ListModels returns the models in the cache, and the common models which
+// aren't, sorted by path. A cached model which is also a common model gets
+// its family, description and capabilities from the common model.
+func (m *Manager) ListModels(ctx context.Context) (_ []*schema.Model, err error) {
+	_, endSpan := otel.StartSpan(m.tracer, ctx, "cache.ListModels")
+	defer func() { endSpan(err) }()
+
+	// The common models
+	common, err := catalogue()
+	if err != nil {
+		return nil, err
+	}
+
+	// The cached models, merged with the common models
+	cached, err := m.readManifests()
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*schema.Model, 0, len(cached)+len(common))
+	for _, model := range cached {
+		model.Status = schema.ModelCached
+		if c, exists := common[model.Path]; exists {
+			if model.Description == "" {
+				model.Description = c.Description
+			}
+			if model.Family == "" {
+				model.Family = c.Family
+			}
+			if len(model.Capabilities) == 0 {
+				model.Capabilities = c.Capabilities
+			}
+			delete(common, model.Path)
+		}
+		result = append(result, model)
+	}
+
+	// The common models which aren't cached
+	for _, model := range common {
+		result = append(result, model)
+	}
+
+	// Sort by path
+	slices.SortFunc(result, func(a, b *schema.Model) int {
+		return strings.Compare(a.Path, b.Path)
+	})
+
+	// Return success
+	return result, nil
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// readManifests returns the models in the cache, from their manifests. The
+// path of each is its directory, relative to the cache's directory.
+// Unreadable manifests are skipped, as are hidden directories.
+func (m *Manager) readManifests() ([]*schema.Model, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var result []*schema.Model
+	err := filepath.WalkDir(m.path, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrPermission) {
+				return fs.SkipDir
+			}
+			return err
+		}
+		if d.IsDir() {
+			if path != m.path && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Name() != manifestFile {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil
+		}
+		var model schema.Model
+		if err := json.Unmarshal(data, &model); err != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(m.path, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		model.Path = filepath.ToSlash(rel)
+		result = append(result, &model)
+		return nil
+	})
+	return result, err
+}
 
 // writeManifest writes the model to its directory's manifest, replacing it
 // once it's written, so it's never read part written
