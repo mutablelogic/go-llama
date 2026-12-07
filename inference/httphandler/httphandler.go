@@ -33,8 +33,8 @@ type taskID struct {
 //go:embed README.md
 var readme []byte
 
-// Tag is the tag of the API's speech operations
-const Tag = "Speech"
+// Tag is the tag of the API's operations
+const Tag = "Inference"
 
 // contentTypeWAV is the content type of audio
 const contentTypeWAV = "audio/wav"
@@ -49,7 +49,7 @@ func RegisterHandlers(manager *inference.Manager, router *httprouter.Router) err
 		return err
 	}
 	documentation := openapi.ParseMarkdown(readme)
-	router.Spec().AddTag(Tag, documentation.Section(2, "Speech").Body)
+	router.Spec().AddTag(Tag, documentation.Section(2, "Inference").Body)
 	if err := router.Register("speak", nil, func(path httprequest.PathItem) {
 		path.Tag(Tag)
 
