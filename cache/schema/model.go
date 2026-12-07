@@ -94,12 +94,15 @@ func (f ModelFile) String() string {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// File returns the model's first file of the type, or nil when it hasn't one
+// File returns the model's file of the type whose name is first, which is
+// the first part of a split model, whichever part downloaded first, or nil
+// when it hasn't one
 func (m *Model) File(t FileType) *ModelFile {
+	var file *ModelFile
 	for i := range m.Files {
-		if m.Files[i].Type == t {
-			return &m.Files[i]
+		if m.Files[i].Type == t && (file == nil || m.Files[i].Name < file.Name) {
+			file = &m.Files[i]
 		}
 	}
-	return nil
+	return file
 }

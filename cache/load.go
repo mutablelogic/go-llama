@@ -16,12 +16,16 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
+// errClosed is the error of a load once the manager is closed
+var errClosed = llama.ErrConflict.With("cache is closed")
+
 // LoadModel loads a model into memory, with the engine named by its Engine,
 // downloading it first when it isn't in the cache, and returns it. The name
 // and progress function are DownloadModel's. Run unloads the model once
 // it's been idle for longer than the keep-alive, or never when it's zero. A
 // model which is loaded isn't loaded again, but gets the keep-alive, and
 // isn't idle. Returns ErrInvalidArgument when the keep-alive is negative,
+// ErrConflict when the manager is closed, or closes as the model loads,
 // ErrNotImplemented when there's no engine for the model, or the engine
 // can't load it, and DownloadModel's errors.
 func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Duration, fn ProgressFn) (_ *schema.Model, err error) {
@@ -33,6 +37,8 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 
 	if keepAlive < 0 {
 		return nil, llama.ErrInvalidArgument.Withf("negative keep-alive: %v", keepAlive)
+	} else if m.isClosed() {
+		return nil, errClosed
 	}
 
 	// Download the model, when it isn't in the cache
@@ -73,7 +79,12 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 	if err != nil {
 		return nil, err
 	}
+	// Keep it loaded, unless the manager closed as it loaded
 	m.loadedMu.Lock()
+	if m.closed {
+		m.loadedMu.Unlock()
+		return nil, errors.Join(errClosed, instance.Close())
+	}
 	m.loaded[model.Path] = &loadedModel{instance: instance, keepAlive: keepAlive, used: time.Now()}
 	m.loadedMu.Unlock()
 
@@ -120,6 +131,13 @@ func (m *Manager) UnloadModel(ctx context.Context, path string) (_ *schema.Model
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// isClosed returns true once the manager is closed
+func (m *Manager) isClosed() bool {
+	m.loadedMu.Lock()
+	defer m.loadedMu.Unlock()
+	return m.closed
+}
 
 // touch resets the idle time of the model at the path, when it's loaded,
 // as each use of it does

@@ -21,6 +21,8 @@ import (
 // and fails to load when err is set
 type engine struct {
 	name     schema.Engine
+	wait     chan struct{} // Load waits for it, when it isn't nil, once loading is sent
+	loading  chan struct{}
 	err      error
 	loads    atomic.Int32
 	unloads  atomic.Int32
@@ -36,6 +38,10 @@ func (e *engine) Name() schema.Engine {
 }
 
 func (e *engine) Load(_ context.Context, model *schema.Model, dir string) (llama.Instance, error) {
+	if e.wait != nil {
+		e.loading <- struct{}{}
+		<-e.wait
+	}
 	if e.err != nil {
 		return nil, e.err
 	}
@@ -278,4 +284,30 @@ func Test_LoadModel_007(t *testing.T) {
 	unloaded, err = manager.UnloadIdle(time.Now().Add(time.Hour))
 	assert.NoError(err)
 	assert.Equal([]string{model.Path}, unloaded)
+}
+
+func Test_LoadModel_008(t *testing.T) {
+	// A model which loads as the manager closes is unloaded, and a model
+	// isn't loaded once it's closed
+	assert := assert.New(t)
+	e := &engine{name: schema.EngineLlamaCpp, wait: make(chan struct{}), loading: make(chan struct{})}
+	srv := server(t)
+	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
+		done <- err
+	}()
+	<-e.loading
+	assert.NoError(manager.Close())
+	close(e.wait)
+	assert.ErrorIs(<-done, llama.ErrConflict)
+	assert.Equal(int32(1), e.loads.Load())
+	assert.Equal(int32(1), e.unloads.Load())
+
+	_, err = manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
+	assert.ErrorIs(err, llama.ErrConflict)
 }

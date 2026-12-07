@@ -334,6 +334,19 @@ func Test_DownloadModel_010(t *testing.T) {
 	_, err = manager.DeleteModel(context.Background(), second.Path)
 	assert.NoError(err)
 	assert.NoDirExists(filepath.Join(manager.Path(), "127.0.0.1"))
+
+	// Downloaded the other way around, the model's file is still its first
+	// part, which llama.cpp loads
+	for _, part := range []string{"00002", "00001"} {
+		if _, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-"+part+"-of-00002.gguf", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	model, err := manager.GetModel(context.Background(), second.Path)
+	if assert.NoError(err) && assert.Len(model.Files, 2) {
+		assert.Equal("Big-Q8_0-00002-of-00002.gguf", model.Files[0].Name)
+		assert.Equal("Big-Q8_0-00001-of-00002.gguf", model.File(schema.FileModel).Name)
+	}
 }
 
 func Test_DownloadModel_011(t *testing.T) {

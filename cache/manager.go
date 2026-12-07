@@ -35,9 +35,11 @@ type Manager struct {
 	client  *client.Client // Downloads models
 	engines map[schema.Engine]llama.Engine
 
-	// Models loaded into memory, by path
+	// Models loaded into memory, by path, and whether the manager is
+	// closed, so a model which loads as it closes is unloaded
 	loadedMu sync.Mutex
 	loaded   map[string]*loadedModel
+	closed   bool
 }
 
 // loadedModel is a model loaded into memory, which is unloaded when it's
@@ -103,10 +105,12 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) 
 	return &Manager{path: path, tracer: o.tracer, client: c, engines: o.engines, loaded: make(map[string]*loadedModel)}, nil
 }
 
-// Close unloads the models which are loaded, and returns any errors
+// Close unloads the models which are loaded, and returns any errors. A
+// model which is loading as it closes is unloaded once it's loaded.
 func (m *Manager) Close() error {
 	m.loadedMu.Lock()
 	defer m.loadedMu.Unlock()
+	m.closed = true
 	var result error
 	for path, loaded := range m.loaded {
 		result = errors.Join(result, loaded.instance.Close())
