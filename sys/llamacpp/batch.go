@@ -157,6 +157,7 @@ func (b *Batch) Decode(ctx *Context) error {
 		return ErrInvalidContext
 	}
 
+	ctx.forget()
 	result := C.llama_go_batch_decode(ctx.handle, b.handle)
 	switch result {
 	case 0:
@@ -178,6 +179,7 @@ func (b *Batch) Encode(ctx *Context) error {
 		return ErrInvalidContext
 	}
 
+	ctx.forget()
 	result := C.llama_go_batch_encode(ctx.handle, b.handle)
 	if result < 0 {
 		return getLastError()

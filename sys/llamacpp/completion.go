@@ -158,12 +158,29 @@ func (ctx *Context) CompleteNativeWithStopInfo(prompt string, opts CompletionOpt
 	cParams.callback_handle = C.uintptr_t(callbackHandle)
 	cParams.abort_handle = C.uintptr_t(abortHandle)
 
+	// The tokens in memory from the last completion, copied to C memory, as
+	// cParams is passed to C
+	if opts.EnablePrefixCaching && len(ctx.cached) > 0 {
+		n := len(ctx.cached)
+		cached := (*C.int32_t)(C.malloc(C.size_t(n) * C.size_t(unsafe.Sizeof(C.int32_t(0)))))
+		defer C.free(unsafe.Pointer(cached))
+		copy(unsafe.Slice((*Token)(unsafe.Pointer(cached)), n), ctx.cached)
+		cParams.cached_tokens = cached
+		cParams.n_cached_tokens = C.int32_t(n)
+	}
+
 	// Convert prompt to C string
 	cPrompt := C.CString(prompt)
 	defer C.free(unsafe.Pointer(cPrompt))
 
 	// Call C++ generation function
 	cResult := C.llama_go_completion_generate(ctx.handle, ctx.model.handle, cPrompt, &cParams)
+
+	// Remember what is in memory, for the next completion's prefix caching
+	ctx.cached = nil
+	if cResult != nil && cResult.n_tokens > 0 {
+		ctx.cached = append([]Token(nil), unsafe.Slice((*Token)(unsafe.Pointer(cResult.tokens)), int(cResult.n_tokens))...)
+	}
 
 	// When aborted, return the text so far with the context's error
 	var abortErr error
@@ -236,13 +253,30 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 	}
 	defer sampler.Close()
 
-	// Clear KV cache if not using prefix caching
-	if !opts.EnablePrefixCaching {
+	// Keep the cached tokens which match the start of the prompt, as
+	// CompleteNative does, and remember what is in memory when done
+	nKeep := 0
+	if opts.EnablePrefixCaching {
+		// The memory must still hold exactly the cached tokens
+		cached := ctx.cached
+		if int(ctx.MemorySeqPosMax(0)) != len(cached)-1 {
+			cached = nil
+		}
+		for nKeep < len(cached) && nKeep < len(tokens)-1 && cached[nKeep] == tokens[nKeep] {
+			nKeep++
+		}
+		if nKeep > 0 && !bool(C.llama_memory_seq_rm(C.llama_get_memory((*C.struct_llama_context)(ctx.handle)), 0, C.llama_pos(nKeep), -1)) {
+			nKeep = 0
+		}
+	}
+	if nKeep == 0 {
 		ctx.MemoryClear(true)
 	}
+	kv := append([]Token(nil), tokens[:nKeep]...)
+	defer func() { ctx.cached = kv }()
 
-	// Create batch and decode prompt
-	batch, err := BatchFromTokens(tokens, 0, 0, true)
+	// Create batch and decode the rest of the prompt
+	batch, err := BatchFromTokens(tokens[nKeep:], int32(nKeep), 0, true)
 	if err != nil {
 		return "", err
 	}
@@ -252,8 +286,10 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 		return "", err
 	}
 	if err := batch.Decode(ctx); err != nil {
+		kv = nil
 		return "", err
 	}
+	kv = append(kv, tokens[nKeep:]...)
 
 	// Generation loop
 	var result strings.Builder
@@ -312,9 +348,11 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 
 		if err := genBatch.Decode(ctx); err != nil {
 			genBatch.Close()
+			kv = nil // what the failed decode left in memory is unknown
 			break
 		}
 		genBatch.Close()
+		kv = append(kv, newToken)
 
 		nPast++
 	}
