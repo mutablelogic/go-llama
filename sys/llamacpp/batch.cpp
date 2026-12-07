@@ -1,15 +1,85 @@
 #include "batch.h"
 #include "error.h"
 #include "llama.h"
-#include <cstdlib>
-#include <cstring>
+#include <new>
+#include <vector>
 
-// Internal batch structure
+// A batch of tokens. llama.cpp's llama_batch_ext is tied to a context, so the
+// tokens are kept here and copied into one on each decode or encode, as
+// llama.cpp's own compatibility layer did for the old llama_batch.
 struct llama_go_batch {
-    llama_batch batch;      // The underlying llama.cpp batch
-    int32_t capacity;       // Maximum tokens this batch can hold
-    int32_t n_seq_max;      // Maximum sequence IDs per token
+    int32_t capacity;                       // Maximum tokens this batch can hold
+    int32_t n_seq_max;                      // Maximum sequence IDs per token
+    std::vector<llama_token> token;         // Token ids
+    std::vector<llama_pos> pos;             // Positions
+    std::vector<int8_t> logits;             // Output logits for each token
+    std::vector<int32_t> n_seq_id;          // Number of sequence IDs for each token
+    std::vector<llama_seq_id> seq_id;       // Sequence IDs, n_seq_max for each token
 };
+
+static bool batch_push(llama_go_batch* b, int32_t token, int32_t pos,
+                       const int32_t* seq_ids, int32_t n_seq, bool logits) {
+    if ((int32_t)b->token.size() >= b->capacity) {
+        return false;
+    }
+    b->token.push_back(token);
+    b->pos.push_back(pos);
+    b->logits.push_back(logits ? 1 : 0);
+    b->n_seq_id.push_back(n_seq);
+    for (int32_t i = 0; i < b->n_seq_max; i++) {
+        b->seq_id.push_back(i < n_seq ? seq_ids[i] : 0);
+    }
+    return true;
+}
+
+// Copy the batch into a llama_batch_ext for ctx and process it.
+// Returns llama_process's result, or a LLAMA_GO_BATCH_* code with the error
+// set when the batch doesn't fit the context.
+static int32_t batch_process(llama_context* ctx, llama_go_batch* b, llama_process_type type, bool* built) {
+    *built = false;
+    llama_batch_ext* ext = nullptr;
+    try {
+        ext = llama_batch_ext_init(ctx);
+    } catch (...) {
+        llama_go_set_error("batch: allocation failed");
+        return -1;
+    }
+
+    const int32_t n = (int32_t)b->token.size();
+    for (int32_t i = 0; i < n; i++) {
+        const llama_seq_id* sids = &b->seq_id[(size_t)i * b->n_seq_max];
+        int32_t idx = llama_batch_ext_add_token(ext, sids[0], b->token[i]);
+        if (idx < 0) {
+            llama_batch_ext_free(ext);
+            switch (idx) {
+            case -1:
+                llama_go_set_error("batch: more tokens than the context's batch size");
+                return LLAMA_GO_BATCH_TOO_LARGE;
+            case -2:
+                llama_go_set_error("batch: token not in the vocabulary");
+                return LLAMA_GO_BATCH_BAD_TOKEN;
+            default:
+                llama_go_set_error("batch: invalid sequence id");
+                return LLAMA_GO_BATCH_BAD_SEQ_ID;
+            }
+        }
+        for (int32_t s = 1; s < b->n_seq_id[i]; s++) {
+            if (!llama_batch_ext_add_seq(ext, idx, sids[s])) {
+                llama_batch_ext_free(ext);
+                llama_go_set_error("batch: invalid sequence id");
+                return LLAMA_GO_BATCH_BAD_SEQ_ID;
+            }
+        }
+        llama_pos pos = b->pos[i];
+        llama_batch_ext_set_pos(ext, idx, &pos);
+        llama_batch_ext_set_output_logits(ext, idx, b->logits[i] != 0);
+    }
+
+    *built = true;
+    int32_t result = llama_process(ctx, type, ext);
+    llama_batch_ext_free(ext);
+    return result;
+}
 
 extern "C" {
 
@@ -24,33 +94,40 @@ llama_go_batch* llama_go_batch_init(int32_t n_tokens, int32_t n_seq_max) {
         llama_go_set_error("batch init: allocation failed");
         return nullptr;
     }
-
-    // Initialize the llama batch (0 for embd means we use tokens, not embeddings)
-    b->batch = llama_batch_init(n_tokens, 0, n_seq_max);
     b->capacity = n_tokens;
     b->n_seq_max = n_seq_max;
 
-    // Start with empty batch
-    b->batch.n_tokens = 0;
+    try {
+        b->token.reserve(n_tokens);
+        b->pos.reserve(n_tokens);
+        b->logits.reserve(n_tokens);
+        b->n_seq_id.reserve(n_tokens);
+        b->seq_id.reserve((size_t)n_tokens * n_seq_max);
+    } catch (...) {
+        delete b;
+        llama_go_set_error("batch init: allocation failed");
+        return nullptr;
+    }
 
     return b;
 }
 
 void llama_go_batch_free(llama_go_batch* batch) {
-    if (batch) {
-        llama_batch_free(batch->batch);
-        delete batch;
-    }
+    delete batch;
 }
 
 void llama_go_batch_clear(llama_go_batch* batch) {
     if (batch) {
-        batch->batch.n_tokens = 0;
+        batch->token.clear();
+        batch->pos.clear();
+        batch->logits.clear();
+        batch->n_seq_id.clear();
+        batch->seq_id.clear();
     }
 }
 
 int32_t llama_go_batch_n_tokens(llama_go_batch* batch) {
-    return batch ? batch->batch.n_tokens : 0;
+    return batch ? (int32_t)batch->token.size() : 0;
 }
 
 int32_t llama_go_batch_capacity(llama_go_batch* batch) {
@@ -61,21 +138,7 @@ bool llama_go_batch_add(llama_go_batch* batch, int32_t token, int32_t pos, int32
     if (!batch) {
         return false;
     }
-
-    if (batch->batch.n_tokens >= batch->capacity) {
-        return false;
-    }
-
-    int32_t idx = batch->batch.n_tokens;
-
-    batch->batch.token[idx] = token;
-    batch->batch.pos[idx] = pos;
-    batch->batch.n_seq_id[idx] = 1;
-    batch->batch.seq_id[idx][0] = seq_id;
-    batch->batch.logits[idx] = logits ? 1 : 0;
-
-    batch->batch.n_tokens++;
-    return true;
+    return batch_push(batch, token, pos, &seq_id, 1, logits);
 }
 
 bool llama_go_batch_add_seq(llama_go_batch* batch, int32_t token, int32_t pos,
@@ -83,27 +146,10 @@ bool llama_go_batch_add_seq(llama_go_batch* batch, int32_t token, int32_t pos,
     if (!batch || !seq_ids || n_seq <= 0) {
         return false;
     }
-
-    if (batch->batch.n_tokens >= batch->capacity) {
-        return false;
-    }
-
     if (n_seq > batch->n_seq_max) {
         n_seq = batch->n_seq_max;  // Clamp to max
     }
-
-    int32_t idx = batch->batch.n_tokens;
-
-    batch->batch.token[idx] = token;
-    batch->batch.pos[idx] = pos;
-    batch->batch.n_seq_id[idx] = n_seq;
-    for (int32_t i = 0; i < n_seq; i++) {
-        batch->batch.seq_id[idx][i] = seq_ids[i];
-    }
-    batch->batch.logits[idx] = logits ? 1 : 0;
-
-    batch->batch.n_tokens++;
-    return true;
+    return batch_push(batch, token, pos, seq_ids, n_seq, logits);
 }
 
 int32_t llama_go_batch_add_tokens(llama_go_batch* batch, const int32_t* tokens, int32_t n_tokens,
@@ -114,29 +160,18 @@ int32_t llama_go_batch_add_tokens(llama_go_batch* batch, const int32_t* tokens, 
 
     int32_t added = 0;
     for (int32_t i = 0; i < n_tokens; i++) {
-        if (batch->batch.n_tokens >= batch->capacity) {
+        bool output_logits = logits_last && (i == n_tokens - 1);
+        if (!batch_push(batch, tokens[i], pos_start + i, &seq_id, 1, output_logits)) {
             break;
         }
-
-        int32_t idx = batch->batch.n_tokens;
-        bool output_logits = logits_last ? (i == n_tokens - 1) : false;
-
-        batch->batch.token[idx] = tokens[i];
-        batch->batch.pos[idx] = pos_start + i;
-        batch->batch.n_seq_id[idx] = 1;
-        batch->batch.seq_id[idx][0] = seq_id;
-        batch->batch.logits[idx] = output_logits ? 1 : 0;
-
-        batch->batch.n_tokens++;
         added++;
     }
-
     return added;
 }
 
 void llama_go_batch_set_logits(llama_go_batch* batch, int32_t idx, bool logits) {
-    if (batch && idx >= 0 && idx < batch->batch.n_tokens) {
-        batch->batch.logits[idx] = logits ? 1 : 0;
+    if (batch && idx >= 0 && idx < (int32_t)batch->logits.size()) {
+        batch->logits[idx] = logits ? 1 : 0;
     }
 }
 
@@ -147,14 +182,13 @@ int32_t llama_go_batch_decode(void* ctx_handle, llama_go_batch* batch) {
     }
 
     auto* ctx = static_cast<llama_context*>(ctx_handle);
-    int32_t result = llama_decode(ctx, batch->batch);
-
-    if (result < 0) {
-        llama_go_set_error("batch decode failed");
-    } else if (result == 1) {
+    bool built;
+    int32_t result = batch_process(ctx, batch, LLAMA_PROCESS_TYPE_DECODE, &built);
+    if (result == 1) {
         llama_go_set_error("batch decode: no KV slot available");
+    } else if (result != 0 && built) {
+        llama_go_set_error("batch decode failed");
     }
-
     return result;
 }
 
@@ -165,17 +199,12 @@ int32_t llama_go_batch_encode(void* ctx_handle, llama_go_batch* batch) {
     }
 
     auto* ctx = static_cast<llama_context*>(ctx_handle);
-    int32_t result = llama_encode(ctx, batch->batch);
-
-    if (result < 0) {
+    bool built;
+    int32_t result = batch_process(ctx, batch, LLAMA_PROCESS_TYPE_ENCODE, &built);
+    if (result != 0 && built) {
         llama_go_set_error("batch encode failed");
     }
-
     return result;
-}
-
-void* llama_go_batch_get_native(llama_go_batch* batch) {
-    return batch ? &batch->batch : nullptr;
 }
 
 } // extern "C"
