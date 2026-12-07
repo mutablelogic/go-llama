@@ -16,6 +16,7 @@ func Test_Model_001(t *testing.T) {
 	model := schema.Model{
 		Path:    "ggml-org/Kokoro-82M-GGUF/Q8_0",
 		Repo:    "ggml-org/Kokoro-82M-GGUF",
+		Family:  "Kokoro",
 		Variant: "Q8_0",
 		Files: []schema.ModelFile{
 			{Name: "Kokoro-82M-Q8_0.gguf", Size: 100, Type: schema.FileModel},
@@ -28,6 +29,7 @@ func Test_Model_001(t *testing.T) {
 	assert.JSONEq(`{
 		"path": "ggml-org/Kokoro-82M-GGUF/Q8_0",
 		"repo": "ggml-org/Kokoro-82M-GGUF",
+		"family": "Kokoro",
 		"variant": "Q8_0",
 		"files": [
 			{"name": "Kokoro-82M-Q8_0.gguf", "size": 100, "type": "model"},

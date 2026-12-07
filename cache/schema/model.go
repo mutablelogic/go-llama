@@ -18,11 +18,13 @@ type ModelMeta struct {
 
 // Model is a model in the cache, which is a directory of its files. Each
 // variant of a repository, such as a quantization, is a model of its own,
-// and the models of a repository are grouped by it.
+// and the models of a repository are grouped by it. The family is the base
+// name of the model, such as Qwen3-TTS, whichever repository it's from.
 type Model struct {
 	ModelMeta
 	Path      string      `json:"path" readonly:"" help:"Directory of the model, relative to the cache's directory" example:"ggml-org/Kokoro-82M-GGUF/Q8_0"`
 	Repo      string      `json:"repo,omitempty" readonly:"" help:"Repository the model is from" example:"ggml-org/Kokoro-82M-GGUF"`
+	Family    string      `json:"family,omitempty" readonly:"" help:"Family of the model, which is its base name, from the model's metadata" example:"Kokoro"`
 	Variant   string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
 	Files     []ModelFile `json:"files,omitempty" readonly:"" help:"Files of the model"`
 	CreatedAt time.Time   `json:"created_at,omitzero" readonly:"" help:"When the model was added to the cache"`
