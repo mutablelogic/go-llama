@@ -27,6 +27,7 @@ type Engine struct {
 // Model is a text to speech model, and its audio pipeline, loaded into
 // memory
 type Model struct {
+	sem    chan struct{} // speaks one request at a time, and isn't closed as it does
 	model  *sys.Model
 	speech *sys.Speech
 }
@@ -45,8 +46,10 @@ func New(opts ...Opt) (*Engine, error) {
 	return &Engine{tracer: o.tracer}, nil
 }
 
-// Close unloads the audio pipeline, then the model
+// Close unloads the audio pipeline, then the model, once it isn't speaking
 func (m *Model) Close() error {
+	m.sem <- struct{}{}
+	defer func() { <-m.sem }()
 	var result error
 	if m.speech != nil {
 		result = errors.Join(result, m.speech.Close())
@@ -88,5 +91,5 @@ func (e *Engine) Load(ctx context.Context, model *schema.Model, dir string) (_ l
 	if err != nil {
 		return nil, errors.Join(err, m.Close())
 	}
-	return &Model{model: m, speech: speech}, nil
+	return &Model{model: m, speech: speech, sem: make(chan struct{}, 1)}, nil
 }

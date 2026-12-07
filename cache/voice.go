@@ -198,7 +198,8 @@ func (m *Manager) UpdateVoice(ctx context.Context, name string, meta schema.Voic
 }
 
 // DeleteVoice removes the voice from the cache, and returns it, as it was.
-// Returns ErrNotFound when there's no voice with the name.
+// Returns ErrNotFound when there's no voice with the name, and ErrConflict
+// when a task is using it.
 func (m *Manager) DeleteVoice(ctx context.Context, name string) (_ *schema.Voice, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.DeleteVoice",
 		attribute.String("arg.name", name),
@@ -213,6 +214,8 @@ func (m *Manager) DeleteVoice(ctx context.Context, name string) (_ *schema.Voice
 	voice, err := m.readVoice(name)
 	if err != nil {
 		return nil, err
+	} else if m.voiceInUse(name) {
+		return nil, llama.ErrConflict.Withf("voice is in use: %q", name)
 	}
 
 	// Remove the manifest first, so the voice isn't listed as it's removed

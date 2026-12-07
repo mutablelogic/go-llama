@@ -5,6 +5,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -44,6 +45,7 @@ type entry struct {
 	span      trace.SpanContext  // of the span which added the task
 	cancel    context.CancelFunc // cancels the task, while it runs
 	cancelled bool               // the task was cancelled while it ran
+	err       error              // the task's error, once it's finished
 	done      chan struct{}      // closed once the task finishes
 }
 
@@ -104,6 +106,52 @@ func (m *Manager) Add(ctx context.Context, task llama.Task) (_ *schema.Task, err
 	m.queue = append(m.queue, e)
 	m.cond.Signal()
 	return e.snapshot(), nil
+}
+
+// Do queues the task, waits for it to finish, and returns it, and its
+// error when it failed, or was cancelled, once it's removed. When the
+// context is done first, the task is cancelled, and removed once it
+// finishes, and the context's error is returned. When the task's Delete
+// fails, it isn't removed, and that error is returned too. It's Add's
+// blocking version, and the task runs in the pool, like any other.
+func (m *Manager) Do(ctx context.Context, task llama.Task) (*schema.Task, error) {
+	added, err := m.Add(ctx, task)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	e, err := m.entry(added.ID)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+
+	// Wait for the task, or cancel it, and remove it once it finishes
+	select {
+	case <-e.done:
+	case <-ctx.Done():
+		if _, err := m.Cancel(added.ID); err == nil {
+			go func() {
+				<-e.done
+				m.Remove(added.ID)
+			}()
+		}
+		return nil, ctx.Err()
+	}
+	m.mu.Lock()
+	status := e.snapshot()
+	m.mu.Unlock()
+	// The task may have been removed already, such as with its API, but a
+	// task which is kept wasn't removed, whatever the error
+	if _, err := m.Remove(added.ID); err != nil {
+		m.mu.Lock()
+		_, kept := m.tasks[added.ID]
+		m.mu.Unlock()
+		if kept {
+			return status, errors.Join(e.err, err)
+		}
+	}
+	return status, e.err
 }
 
 // Get returns the task, or ErrNotFound
@@ -180,8 +228,10 @@ func (m *Manager) Wait(ctx context.Context, id uuid.UUID) (*schema.Task, error) 
 	return e.snapshot(), nil
 }
 
-// Remove removes the task, which has finished, and returns it. Returns
-// ErrNotFound, or ErrConflict when it hasn't finished.
+// Remove removes the task, which has finished, once its Delete releases
+// what it keeps, and returns it. Delete is called with the manager locked,
+// so it mustn't call the manager. Returns ErrNotFound, ErrConflict when it
+// hasn't finished, or Delete's error, when the task isn't removed.
 func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -190,9 +240,10 @@ func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 		return nil, err
 	} else if !e.status.State.Finished() {
 		return nil, llama.ErrConflict.Withf("task %v is %v", id, e.status.State)
+	} else if err := e.task.Delete(); err != nil {
+		return nil, err
 	}
-	delete(m.tasks, id)
-	m.order = slices.DeleteFunc(m.order, func(other uuid.UUID) bool { return other == id })
+	m.remove(id)
 	return e.snapshot(), nil
 }
 
@@ -213,10 +264,19 @@ func (m *Manager) update(e *entry, fn func(*schema.Task)) {
 func (m *Manager) finish(e *entry, state schema.State, err error) {
 	e.status.State = state
 	e.status.FinishedAt = time.Now().UTC()
-	if err != nil {
-		e.status.Error = err.Error()
+	switch {
+	case err != nil:
+		e.status.Error, e.err = err.Error(), err
+	case state == schema.StateCancelled:
+		e.err = context.Canceled
 	}
 	close(e.done)
+}
+
+// remove removes the task, which the caller holds the lock for
+func (m *Manager) remove(id uuid.UUID) {
+	delete(m.tasks, id)
+	m.order = slices.DeleteFunc(m.order, func(other uuid.UUID) bool { return other == id })
 }
 
 // entry returns the task, or ErrNotFound, which the caller holds the lock

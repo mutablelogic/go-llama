@@ -23,12 +23,19 @@ const (
 
 // testTask is a task which runs the function
 type testTask struct {
-	kind string
-	run  func(llama.TaskContext) error
+	kind   string
+	run    func(llama.TaskContext) error
+	delete func() error
 }
 
 func (t testTask) Kind() string                    { return t.kind }
 func (t testTask) Run(ctx llama.TaskContext) error { return t.run(ctx) }
+func (t testTask) Delete() error {
+	if t.delete != nil {
+		return t.delete()
+	}
+	return nil
+}
 
 // blocking returns a task which runs until the channel is closed, or it's
 // cancelled

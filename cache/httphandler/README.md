@@ -28,7 +28,7 @@ Deletes the model's files from the cache, and returns it as it was. A loaded mod
 
 ### POST /model/{path}/unload
 
-Unloads the model from memory. It stays in the cache.
+Unloads the model from memory. It stays in the cache. A model a task is using isn't unloaded.
 
 ## Voices
 
@@ -52,4 +52,4 @@ Replaces the voice's description, transcript and language.
 
 ### DELETE /voice/{name}
 
-Deletes the voice, and returns it as it was.
+Deletes the voice, and returns it as it was. A voice a task is using isn't deleted.

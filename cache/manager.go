@@ -37,9 +37,10 @@ type Manager struct {
 
 	// Models loaded into memory, by path, and whether the manager is
 	// closed, so a model which loads as it closes is unloaded
-	loadedMu sync.Mutex
-	loaded   map[string]*loadedModel
-	closed   bool
+	loadedMu   sync.Mutex
+	loaded     map[string]*loadedModel
+	voiceUsers map[string]int // tasks which are using each voice
+	closed     bool
 }
 
 // loadedModel is a model loaded into memory, which is unloaded when it's
@@ -48,6 +49,7 @@ type loadedModel struct {
 	instance  llama.Instance
 	keepAlive time.Duration
 	used      time.Time
+	users     int // tasks which are using it, which keep it loaded
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -102,7 +104,7 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) 
 		return nil, err
 	}
 
-	return &Manager{path: path, tracer: o.tracer, client: c, engines: o.engines, loaded: make(map[string]*loadedModel)}, nil
+	return &Manager{path: path, tracer: o.tracer, client: c, engines: o.engines, loaded: make(map[string]*loadedModel), voiceUsers: make(map[string]int)}, nil
 }
 
 // Close unloads the models which are loaded, and returns any errors. A
@@ -113,8 +115,11 @@ func (m *Manager) Close() error {
 	m.closed = true
 	var result error
 	for path, loaded := range m.loaded {
-		result = errors.Join(result, loaded.instance.Close())
-		delete(m.loaded, path)
+		// A model in use is closed once it's released
+		if loaded.users == 0 {
+			result = errors.Join(result, loaded.instance.Close())
+			delete(m.loaded, path)
+		}
 	}
 	return result
 }

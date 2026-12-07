@@ -154,6 +154,7 @@ func modelUnloadHandlers(manager *cache.Manager, router *httprouter.Router, docu
 			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Model](), "Unloaded model")
 			op.ErrorResponse(http.StatusBadRequest, "Invalid path")
 			op.ErrorResponse(http.StatusNotFound, "Model not loaded")
+			op.ErrorResponse(http.StatusConflict, "Model is in use by a task")
 		})
 	})
 }

@@ -26,6 +26,7 @@ type testTask struct {
 
 func (t testTask) Kind() string                    { return t.kind }
 func (t testTask) Run(ctx llama.TaskContext) error { return t.run(ctx) }
+func (testTask) Delete() error                     { return nil }
 
 // newServer returns a running manager, and a server of its API, whose
 // exchanges are checked against its OpenAPI specification
