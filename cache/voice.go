@@ -50,7 +50,8 @@ const (
 // CreateVoice adds a voice to the cache, from a clip of someone speaking, a
 // WAV, MP3 or FLAC file of 3 to 30 seconds, which is checked as libmtmd reads
 // it, and kept as it is. The name is an identifier: a letter, then letters,
-// digits, underscores or hyphens, up to 64 characters in all. Returns
+// digits, underscores or hyphens, up to 64 characters in all, which ignores
+// case, so Alice and alice are the same voice. Returns
 // ErrInvalidArgument when the name isn't an identifier, or the clip isn't
 // one of these, and ErrConflict when there's a voice with the name.
 func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.VoiceMeta, r io.Reader) (_ *schema.Voice, err error) {
@@ -84,7 +85,7 @@ func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.Voic
 		return nil, err
 	}
 	defer unlock()
-	dir := filepath.Join(m.path, voicesDir, name)
+	dir := m.voiceDir(name)
 	if _, err := os.Stat(filepath.Join(dir, voiceManifest)); err == nil {
 		return nil, llama.ErrConflict.Withf("voice %q exists", name)
 	}
@@ -112,6 +113,8 @@ func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.Voic
 		return nil, err
 	}
 	if err := m.writeVoice(dir, voice); err != nil {
+		os.Remove(filepath.Join(dir, voice.File))
+		m.removeEmpty(dir)
 		return nil, err
 	}
 
@@ -188,7 +191,7 @@ func (m *Manager) UpdateVoice(ctx context.Context, name string, meta schema.Voic
 		return nil, err
 	}
 	voice.VoiceMeta = meta
-	if err := m.writeVoice(filepath.Join(m.path, voicesDir, name), voice); err != nil {
+	if err := m.writeVoice(m.voiceDir(name), voice); err != nil {
 		return nil, err
 	}
 	return voice, nil
@@ -213,7 +216,7 @@ func (m *Manager) DeleteVoice(ctx context.Context, name string) (_ *schema.Voice
 	}
 
 	// Remove the manifest first, so the voice isn't listed as it's removed
-	dir := filepath.Join(m.path, voicesDir, name)
+	dir := m.voiceDir(name)
 	if err := m.removeFile(filepath.Join(dir, voiceManifest)); err != nil {
 		return nil, err
 	}
@@ -228,9 +231,16 @@ func (m *Manager) DeleteVoice(ctx context.Context, name string) (_ *schema.Voice
 // PRIVATE METHODS
 
 // voicePath is the path of a voice's directory, relative to the cache's
-// directory, which is what its lock is on
+// directory, which is what its lock is on. Names ignore case, as on macOS's
+// filesystem, so the directory is the name in lower case, on every
+// filesystem, and Alice and alice are the same voice.
 func voicePath(name string) string {
-	return voicesDir + "/" + name
+	return voicesDir + "/" + strings.ToLower(name)
+}
+
+// voiceDir is the directory of a voice
+func (m *Manager) voiceDir(name string) string {
+	return filepath.Join(m.path, filepath.FromSlash(voicePath(name)))
 }
 
 // lockVoice waits for the lock on the voice, when it's a valid name
@@ -249,7 +259,7 @@ func (m *Manager) readVoice(name string) (*schema.Voice, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var voice schema.Voice
-	if err := readJSON(filepath.Join(m.path, voicesDir, name, voiceManifest), &voice); errors.Is(err, fs.ErrNotExist) {
+	if err := readJSON(filepath.Join(m.voiceDir(name), voiceManifest), &voice); errors.Is(err, fs.ErrNotExist) {
 		return nil, llama.ErrNotFound.Withf("voice: %q", name)
 	} else if err != nil {
 		return nil, err

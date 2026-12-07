@@ -323,7 +323,7 @@ func (m *Manager) readManifests() ([]*schema.Model, error) {
 			return err
 		}
 		if d.IsDir() {
-			if path != m.path && (strings.HasPrefix(d.Name(), ".") || path == filepath.Join(m.path, voicesDir)) {
+			if path != m.path && (strings.HasPrefix(d.Name(), ".") || (filepath.Dir(path) == m.path && strings.EqualFold(d.Name(), voicesDir))) {
 				return fs.SkipDir
 			}
 			return nil

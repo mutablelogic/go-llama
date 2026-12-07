@@ -247,3 +247,55 @@ func Test_Voice_006(t *testing.T) {
 	_, err = manager.GetVoice(context.Background(), "jfk")
 	assert.NoError(err)
 }
+
+func Test_Voice_007(t *testing.T) {
+	// Voice names ignore case: the directory is the name in lower case, a
+	// name in another case is taken, and finds the voice, which keeps its
+	// name
+	assert := assert.New(t)
+	manager := newManager(t)
+	created, err := manager.CreateVoice(context.Background(), "Alice", schema.VoiceMeta{}, bytes.NewReader(clip(t, "jfk.wav")))
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.Equal("Alice", created.Name)
+	assert.FileExists(filepath.Join(manager.Path(), "voices", "alice", "manifest.json"))
+
+	_, err = manager.CreateVoice(context.Background(), "alice", schema.VoiceMeta{}, bytes.NewReader(clip(t, "jfk.mp3")))
+	assert.ErrorIs(err, llama.ErrConflict)
+	got, err := manager.GetVoice(context.Background(), "ALICE")
+	if assert.NoError(err) {
+		assert.Equal(created, got)
+	}
+	list, err := manager.ListVoices(context.Background(), schema.VoiceListRequest{})
+	if assert.NoError(err) && assert.Len(list.Body, 1) {
+		assert.Equal("Alice", list.Body[0].Name)
+	}
+	_, err = manager.DeleteVoice(context.Background(), "alice")
+	assert.NoError(err)
+	assert.NoDirExists(filepath.Join(manager.Path(), "voices", "alice"))
+}
+
+func Test_Voice_008(t *testing.T) {
+	// Voices, in any case, isn't a model's directory
+	manager := newManager(t)
+	for _, name := range []string{"hf://Voices/repo/model.gguf", "https://VOICES/repo/model.gguf"} {
+		_, err := manager.LoadModel(context.Background(), name, nil)
+		assert.ErrorIs(t, err, llama.ErrInvalidArgument, name)
+	}
+	_, err := manager.GetModel(context.Background(), "Voices/alice")
+	assert.ErrorIs(t, err, llama.ErrInvalidArgument)
+
+	// A model's manifest in a Voices directory isn't listed
+	dir := filepath.Join(manager.Path(), "Voices", "org", "model")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".model.json"), []byte(`{"files":[{"name":"m.gguf","type":"model"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{Status: schema.ModelCached})
+	if assert.NoError(t, err) {
+		assert.Empty(t, list.Body)
+	}
+}
