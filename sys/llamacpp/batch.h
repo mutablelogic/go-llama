@@ -12,6 +12,12 @@ extern "C" {
 // Opaque batch handle
 typedef struct llama_go_batch llama_go_batch;
 
+// Errors from decode and encode when the batch doesn't fit the context,
+// distinct from llama.cpp's own return values
+#define LLAMA_GO_BATCH_TOO_LARGE   -100  // More tokens than the context's batch size
+#define LLAMA_GO_BATCH_BAD_TOKEN   -101  // A token isn't in the vocabulary
+#define LLAMA_GO_BATCH_BAD_SEQ_ID  -102  // A sequence ID isn't below the context's n_seq_max
+
 // Allocate a new batch that can hold up to n_tokens
 // n_seq_max is the maximum number of sequence IDs per token
 // Returns NULL on failure
@@ -57,11 +63,13 @@ int32_t llama_go_batch_add_tokens(llama_go_batch* batch, const int32_t* tokens, 
 void llama_go_batch_set_logits(llama_go_batch* batch, int32_t idx, bool logits);
 
 // Decode the batch using the given context
-// Returns: 0 on success, 1 if no KV slot, -1 on error
+// Returns: 0 on success, 1 if no KV slot, LLAMA_GO_BATCH_* if the batch doesn't
+// fit the context, other negative values on error
 int32_t llama_go_batch_decode(void* ctx_handle, llama_go_batch* batch);
 
 // Encode the batch (for encoder-decoder models)
-// Returns: 0 on success, negative on error
+// Returns: 0 on success, LLAMA_GO_BATCH_* if the batch doesn't fit the
+// context, other negative values on error
 int32_t llama_go_batch_encode(void* ctx_handle, llama_go_batch* batch);
 
 #ifdef __cplusplus

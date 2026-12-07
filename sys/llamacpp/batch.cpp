@@ -33,11 +33,14 @@ static bool batch_push(llama_go_batch* b, int32_t token, int32_t pos,
 }
 
 // Copy the batch into a llama_batch_ext for ctx and process it.
-// Returns llama_process's result, or -1 with the error set if the batch can't be built.
+// Returns llama_process's result, or a LLAMA_GO_BATCH_* code with the error
+// set when the batch doesn't fit the context.
 static int32_t batch_process(llama_context* ctx, llama_go_batch* b, llama_process_type type, bool* built) {
     *built = false;
-    llama_batch_ext* ext = llama_batch_ext_init(ctx);
-    if (!ext) {
+    llama_batch_ext* ext = nullptr;
+    try {
+        ext = llama_batch_ext_init(ctx);
+    } catch (...) {
         llama_go_set_error("batch: allocation failed");
         return -1;
     }
@@ -51,21 +54,20 @@ static int32_t batch_process(llama_context* ctx, llama_go_batch* b, llama_proces
             switch (idx) {
             case -1:
                 llama_go_set_error("batch: more tokens than the context's batch size");
-                break;
+                return LLAMA_GO_BATCH_TOO_LARGE;
             case -2:
-                llama_go_set_error("batch: invalid token");
-                break;
+                llama_go_set_error("batch: token not in the vocabulary");
+                return LLAMA_GO_BATCH_BAD_TOKEN;
             default:
                 llama_go_set_error("batch: invalid sequence id");
-                break;
+                return LLAMA_GO_BATCH_BAD_SEQ_ID;
             }
-            return -1;
         }
         for (int32_t s = 1; s < b->n_seq_id[i]; s++) {
             if (!llama_batch_ext_add_seq(ext, idx, sids[s])) {
                 llama_batch_ext_free(ext);
                 llama_go_set_error("batch: invalid sequence id");
-                return -1;
+                return LLAMA_GO_BATCH_BAD_SEQ_ID;
             }
         }
         llama_pos pos = b->pos[i];

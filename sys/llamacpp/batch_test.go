@@ -320,3 +320,59 @@ func TestBatchCapacityReuse(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchDecodeInvalid(t *testing.T) {
+	llamacpp.Init()
+	defer llamacpp.Cleanup()
+
+	model, err := llamacpp.LoadModel(testModelBatch, llamacpp.DefaultModelParams())
+	if err != nil {
+		t.Fatalf("failed to load model: %v", err)
+	}
+	defer model.Close()
+
+	ctxParams := llamacpp.DefaultContextParams()
+	ctxParams.NCtx = 512
+	ctxParams.NBatch = 4
+	ctxParams.NUBatch = 4
+	ctxParams.NSeqMax = 1
+	ctx, err := llamacpp.NewContext(model, ctxParams)
+	if err != nil {
+		t.Fatalf("failed to create context: %v", err)
+	}
+	defer ctx.Close()
+
+	for _, test := range []struct {
+		name string
+		add  func(*llamacpp.Batch) error
+		want error
+	}{
+		{"more tokens than the batch size", func(b *llamacpp.Batch) error {
+			_, err := b.AddTokens([]llamacpp.Token{1, 2, 3, 4, 5, 6}, 0, 0, true)
+			return err
+		}, llamacpp.ErrInvalidArgument},
+		{"token not in the vocabulary", func(b *llamacpp.Batch) error {
+			return b.Add(llamacpp.Token(ctx.NVocab()+10), 0, 0, true)
+		}, llamacpp.ErrInvalidToken},
+		{"invalid sequence id", func(b *llamacpp.Batch) error {
+			return b.Add(1, 0, 5, true)
+		}, llamacpp.ErrInvalidArgument},
+		{"invalid additional sequence id", func(b *llamacpp.Batch) error {
+			return b.AddSeq(1, 0, []int32{0, 5}, true)
+		}, llamacpp.ErrInvalidArgument},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			batch, err := llamacpp.NewBatch(8, 2)
+			if err != nil {
+				t.Fatalf("failed to create batch: %v", err)
+			}
+			defer batch.Close()
+			if err := test.add(batch); err != nil {
+				t.Fatalf("failed to add: %v", err)
+			}
+			if err := batch.Decode(ctx); !errors.Is(err, test.want) {
+				t.Errorf("expected %v, got %v", test.want, err)
+			}
+		})
+	}
+}
