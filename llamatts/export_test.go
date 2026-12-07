@@ -6,3 +6,6 @@ func (m *Model) Hold() func() {
 	m.sem <- struct{}{}
 	return func() { <-m.sem }
 }
+
+// ContextSize is contextSize, for the tests
+var ContextSize = contextSize
