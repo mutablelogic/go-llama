@@ -34,6 +34,9 @@ const (
 // between separators, before the extension
 var reQuant = regexp.MustCompile(`(?i)(?:^|[-_.])((?:I?Q\d+(?:_[A-Z0-9]+)*)|BF16|F16|F32)(?:[-_.][^.]*)?\.[a-z0-9]+$`)
 
+// A part of a path in the cache, which validName checks
+var reName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
+
 // The part number of a split file, such as -00001-of-00003
 var reSplit = regexp.MustCompile(`-\d{5}-of-\d{5}$`)
 
@@ -184,7 +187,9 @@ func validPath(path string) bool {
 }
 
 // validName is whether a part of a path can be a directory or file in the
-// cache: not empty, not hidden, and not a dot
+// cache: a letter, digit or underscore, then letters, digits, dots,
+// underscores, hyphens or plus signs, up to 255 bytes, so it's never hidden,
+// a dot, or a flag, and has no separators, spaces or control characters
 func validName(part string) bool {
-	return part != "" && !strings.HasPrefix(part, ".") && !strings.ContainsAny(part, `/\`)
+	return len(part) <= 255 && reName.MatchString(part)
 }

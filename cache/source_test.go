@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"strings"
 	"testing"
 
 	// Packages
@@ -69,6 +70,12 @@ func Test_Source_002(t *testing.T) {
 		"http://../escaped/model.gguf",
 		"http://./model.gguf",
 		"https://huggingface.co/../repo/resolve/main/model.gguf",
+		"https://example.com/org/repo/model%0A.gguf",
+		"https://example.com/org/repo/a%20b.gguf",
+		"https://example.com/org/repo/-model.gguf",
+		"https://example.com/org/a:b/model.gguf",
+		"https://example.com/org/repo/a%5Cb.gguf",
+		"https://example.com/org/repo/" + strings.Repeat("a", 252) + ".gguf",
 	} {
 		_, err := cache.ParseSource(url)
 		assert.ErrorIs(t, err, llama.ErrInvalidArgument, url)
