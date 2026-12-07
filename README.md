@@ -27,6 +27,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `httpclient` is a client of the cache's HTTP API, which needs none of the libraries
 - `cmd/gollama` is the server
 - `task` queues tasks, such as transcriptions, and runs them in a pool of a number at once
+- `task/httphandler` is the task manager's HTTP API: list, get, cancel and delete tasks
 - `inference` makes tasks of requests, such as speaking text, which run the cache's models
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
