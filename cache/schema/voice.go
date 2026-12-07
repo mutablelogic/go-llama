@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"net/url"
 	"time"
 
 	// Packages
@@ -43,6 +44,19 @@ type VoiceList struct {
 	VoiceListRequest
 	Count uint64   `json:"count" help:"How many voices match the filters" example:"3"`
 	Body  []*Voice `json:"body,omitempty" help:"The voices"`
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// QUERY
+
+// Query returns the request as a URL's query, without the filters which
+// aren't set
+func (r VoiceListRequest) Query() url.Values {
+	values := r.OffsetLimit.Query()
+	if r.Language != "" {
+		values.Set("language", r.Language)
+	}
+	return values
 }
 
 ///////////////////////////////////////////////////////////////////////////////

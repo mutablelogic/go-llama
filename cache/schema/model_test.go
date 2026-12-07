@@ -7,6 +7,7 @@ import (
 
 	// Packages
 	schema "github.com/mutablelogic/go-llama/cache/schema"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -46,4 +47,17 @@ func Test_Model_002(t *testing.T) {
 	data, err := json.Marshal(schema.Model{Path: "model"})
 	assert.NoError(err)
 	assert.JSONEq(`{"path":"model"}`, string(data))
+}
+
+func Test_Query_001(t *testing.T) {
+	// The filters which are set, and the offset and limit, are the query
+	assert := assert.New(t)
+	assert.Empty(schema.ModelListRequest{}.Query())
+	assert.Equal("engine=whisper&limit=0&offset=2&status=cached", schema.ModelListRequest{
+		OffsetLimit: schema.OffsetLimit{Offset: 2, Limit: types.Ptr(uint64(0))},
+		Status:      schema.ModelCached,
+		Engine:      schema.EngineWhisper,
+	}.Query().Encode())
+	assert.Equal("capability=chat&family=Llama&repo=org%2Frepo", schema.ModelListRequest{Family: "Llama", Capability: "chat", Repo: "org/repo"}.Query().Encode())
+	assert.Equal("language=en&limit=5", schema.VoiceListRequest{OffsetLimit: schema.OffsetLimit{Limit: types.Ptr(uint64(5))}, Language: "en"}.Query().Encode())
 }

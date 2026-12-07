@@ -24,6 +24,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
 - `sys/ggml` loads ggml's backends and lists their devices
 - `cache` downloads and loads models and voices, with an HTTP API (`cache/httphandler`)
+- `httpclient` is a client of the cache's HTTP API, which needs none of the libraries
 - `cmd/gollama` is the server
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
