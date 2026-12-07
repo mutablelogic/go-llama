@@ -1,61 +1,30 @@
 # Paths to packages
-DOCKER=$(shell which docker)
 GIT=$(shell which git)
 GO=$(shell which go)
 CMAKE=$(shell which cmake)
 
-# Set OS and Architecture
-ARCH ?= $(shell arch | tr A-Z a-z | sed 's/x86_64/amd64/' | sed 's/i386/amd64/' | sed 's/armv7l/arm/' | sed 's/aarch64/arm64/')
+# Set OS
 OS ?= $(shell uname | tr A-Z a-z)
-VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
+
+# Modules come from go.mod, not a go.work in a parent directory
+GOWORK ?= off
+export GOWORK
 
 # Paths for building. ggml, llama.cpp and whisper.cpp are built by the docker-cudaml
-# submodule, at the versions it pins, and installed to PREFIX
+# submodule, at the versions it pins, and installed to PREFIX. Set PREFIX to
+# libraries installed elsewhere, such as /opt/ggml in the ml-dev image, to use them
 BUILD_DIR ?= build
 PREFIX ?= $(BUILD_DIR)/install
 override PREFIX := $(abspath $(PREFIX))
 CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
-LIBS_PC := $(PREFIX)/lib/pkgconfig/llama.pc $(PREFIX)/lib/pkgconfig/whisper.pc
+LIBS_PC := $(addprefix $(PREFIX)/lib/pkgconfig/,llama.pc mtmd.pc llama-common.pc whisper.pc parakeet.pc)
 ifeq ($(OS),linux)
 export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-rpath,$(PREFIX)/lib
 endif
 
-# Default docker file is non-cuda
-DOCKER_FILE := etc/Dockerfile.debian
-DOCKER_SUFFIX := ""
-DOCKER_REGISTRY ?= ghcr.io/mutablelogic
-DOCKER_PUSH ?= 0
-DOCKER_BUILD_FLAGS :=
-
-# Build flags
-BUILD_MODULE := $(shell cat go.mod | head -1 | cut -d ' ' -f 2)
-BUILD_LD_FLAGS := -X $(BUILD_MODULE)/pkg/version.GitSource=${BUILD_MODULE}
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitTag=$(shell git describe --tags --always)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitBranch=$(shell git name-rev HEAD --name-only --always)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitHash=$(shell git rev-parse HEAD)
-BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GoBuildTime=$(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
-BUILD_FLAGS = -ldflags "-s -w $(BUILD_LD_FLAGS)" 
-
-# Docker
-DOCKER_TAG := ${DOCKER_REGISTRY}/go-llama${DOCKER_SUFFIX}-${OS}-${ARCH}:${VERSION}
-
-ifeq ($(DOCKER_PUSH),1)
-	DOCKER_BUILD_FLAGS += --push
-endif
-
-#####################################################################
-# BUILD
-
-# Make go-llama (includes server run command)
-go-llama: $(LIBS_PC)
-	@echo "Building go-llama"
-	@${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/go-llama ./cmd/go-llama
-
-# Make go-llama-client (no server run command)
-go-llama-client:
-	@echo "Building go-llama-client"
-	@${GO} build ${BUILD_FLAGS} -tags client -o ${BUILD_DIR}/go-llama ./cmd/go-llama
+# Test flags, such as -short to skip the tests which download models
+TEST_FLAGS ?=
 
 #####################################################################
 # LIBRARIES
@@ -68,66 +37,42 @@ libs: submodule
 	@$(MAKE) -C $(CUDAML) ggml llama whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-# One libs build makes every file in LIBS_PC. They are chained, so make -j
-# runs it once: each later file is only built if the first build missed it
+# One libs build makes every file in LIBS_PC. Each file depends on the one
+# before it, so make -j runs one build at a time: a file is only built when
+# the builds before it missed it
 $(firstword $(LIBS_PC)):
 	@$(MAKE) libs
 
-$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)): $(firstword $(LIBS_PC))
+$(foreach n,$(wordlist 2,$(words $(LIBS_PC)),$(shell seq $(words $(LIBS_PC)))),$(eval $(word $(n),$(LIBS_PC)): $(word $(shell expr $(n) - 1),$(LIBS_PC))))
+
+$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)):
 	@test -f $@ || $(MAKE) libs
-
-#####################################################################
-# DOCKER
-
-# Build docker container
-docker: docker-dep submodule
-	@echo build docker image: ${DOCKER_TAG} for ${OS}/${ARCH}
-	@${DOCKER} build \
-		${DOCKER_BUILD_FLAGS} \
-		--tag ${DOCKER_TAG} \
-		--build-arg ARCH=${ARCH} \
-		--build-arg OS=${OS} \
-		--build-arg BUILD_JOBS=${BUILD_JOBS} \
-		--build-arg SOURCE=${BUILD_MODULE} \
-		--build-arg VERSION=${VERSION} \
-		--build-arg GGML_CUDA=${GGML_CUDA} \
-		--build-arg GGML_VULKAN=${GGML_VULKAN} \
-		-f ${DOCKER_FILE} .
-
-# Push docker container
-docker-push: docker-dep 
-	@echo push docker image: ${DOCKER_TAG}
-	@${DOCKER} push ${DOCKER_TAG}
 
 #####################################################################
 # TEST
 
-# Test flags
-TEST_FLAGS ?=
+# Vet, then run the tests, from the recipe, so make -j doesn't start them
+# before vet succeeds. -p 1, as Metal's shared GPU state isn't safe across
+# test processes
+test: vet
+	@$(MAKE) unit-test
 
-# Run all tests
-test: test-sys test-pkg
+vet: go-dep $(LIBS_PC)
+	@echo "Vet"
+	@${GO} vet ./...
 
-# Test llamacpp bindings
-# Note: -p 1 is required because llama.cpp with Metal uses shared GPU state that isn't thread-safe
-test-sys: $(LIBS_PC)
-	@echo "Running tests (sys)"
-	@${GO} test -p 1 ${TEST_FLAGS} ./sys/...
+unit-test: go-dep $(LIBS_PC)
+	@echo "Unit tests"
+	@${GO} test -p 1 ${TEST_FLAGS} ./...
 
-# Test pkg (higher-level APIs)
-test-pkg: $(LIBS_PC)
-	@echo "Running tests (pkg)"
-	@${GO} test ${TEST_FLAGS} ./pkg/llamacpp/...
-
-# Run tests with verbose output
-test-v: $(LIBS_PC)
-	@echo "Running tests (verbose)"
-	@${GO} test -p 1 ${TEST_FLAGS} -v ./sys/llamacpp/...
+race-test: go-dep $(LIBS_PC)
+	@echo "Race tests"
+	@${GO} test -p 1 -race ${TEST_FLAGS} ./...
 
 #####################################################################
 # THIRD PARTY DEPENDENCIES
 
-.PHONY: libs test test-sys test-pkg test-v submodule submodule-clean docker-dep cmake-dep git-dep go-dep mkdir clean
+.PHONY: libs test vet unit-test race-test tidy submodule submodule-clean cmake-dep git-dep go-dep clean
 
 # Submodule checkout, at the pinned commits
 submodule: git-dep
@@ -138,11 +83,7 @@ submodule-clean: git-dep
 	@echo "Cleaning submodules only"
 	@${GIT} submodule sync --recursive
 	@${GIT} submodule update --init --force --recursive
-	@${GIT} submodule foreach --recursive git clean -ffdx	
-
-# Check for docker
-docker-dep:
-	@test -f "${DOCKER}" && test -x "${DOCKER}"  || (echo "Missing docker binary" && exit 1)
+	@${GIT} submodule foreach --recursive git clean -ffdx
 
 # Check for cmake
 cmake-dep:
@@ -159,20 +100,12 @@ go-dep:
 #####################################################################
 # CLEAN
 
-# Make build directory
-mkdir:
-	@echo Mkdir ${BUILD_DIR}
-	@install -d ${BUILD_DIR}
-	@echo Mkdir ${PREFIX}
-	@install -d ${PREFIX}
-
 # Clean - only removes build artifacts, does NOT reset git or clean submodules
 clean:
 	@echo "Cleaning build artifacts"
 	@rm -rf ${BUILD_DIR}
 
 # go mod tidy
-go-tidy: go-dep
-	@echo Tidy
+tidy: go-dep
+	@echo "Tidy"
 	@${GO} mod tidy
-	@${GO} clean -cache

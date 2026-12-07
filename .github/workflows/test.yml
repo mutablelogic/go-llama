@@ -1,0 +1,68 @@
+name: Test
+
+# Pull requests and pushes to main are tested, and runs by hand
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's run is cancelled when it's pushed to again, as only its
+# latest commit is merged, but each push to main is tested: its group is its
+# commit, as a group keeps one pending run, and replaces it with the next
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # ggml, llama.cpp and whisper.cpp are built once for each docker-cudaml
+      # commit, and cached. Without CUDA or Vulkan on the runner, they're
+      # built for the CPU, with every CPU variant loaded at runtime, so the
+      # cache runs on whichever CPU the next runner has. Pull requests use
+      # main's cache.
+      - name: Libraries cache key
+        id: libs
+        run: echo "key=libs-${{ runner.os }}-${{ runner.arch }}-$(git -C third_party/docker-cudaml rev-parse HEAD)-${{ hashFiles('Makefile') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore libraries
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: build/install
+          key: ${{ steps.libs.outputs.key }}
+
+      # Saved as soon as they're built, so a run whose tests fail doesn't
+      # build them again
+      - name: Build libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: make libs
+
+      - name: Save libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build/install
+          key: ${{ steps.libs.outputs.key }}
+
+      # The tests which download models (parakeet, text to speech) are
+      # skipped with -short. The tests run once, with the race detector.
+      - name: Vet and test
+        run: make vet race-test TEST_FLAGS=-short
