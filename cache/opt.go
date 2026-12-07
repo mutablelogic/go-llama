@@ -2,6 +2,7 @@ package cache
 
 import (
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	trace "go.opentelemetry.io/otel/trace"
 )
 
@@ -12,7 +13,8 @@ import (
 type Opt func(*opt) error
 
 type opt struct {
-	tracer trace.Tracer
+	tracer     trace.Tracer
+	clientOpts []client.ClientOpt
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -30,8 +32,17 @@ func (o *opt) apply(opts []Opt) error {
 ///////////////////////////////////////////////////////////////////////////////
 // OPTIONS
 
-// WithTracer sets the tracer which traces the manager's operations, or
-// none, when it's nil
+// WithClientOpts appends options of the HTTP client which downloads
+// models, such as its user agent, a token, or a transport
+func WithClientOpts(opts ...client.ClientOpt) Opt {
+	return func(o *opt) error {
+		o.clientOpts = append(o.clientOpts, opts...)
+		return nil
+	}
+}
+
+// WithTracer sets the tracer which traces the manager's operations, and
+// its downloads, or none, when it's nil
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opt) error {
 		o.tracer = tracer

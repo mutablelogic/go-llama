@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	llama "github.com/mutablelogic/go-llama"
 	attribute "go.opentelemetry.io/otel/attribute"
@@ -25,7 +26,14 @@ type Manager struct {
 	mu     sync.RWMutex
 	path   string
 	tracer trace.Tracer
+	client *client.Client // Downloads models
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// The client's endpoint, which each download replaces with its URL
+const defaultEndpoint = "https://" + hostHuggingFace + "/"
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -62,7 +70,18 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) 
 		os.Remove(f.Name())
 	}
 
-	return &Manager{path: path, tracer: o.tracer}, nil
+	// The client which downloads models: the tracer's options, then the
+	// client options, so they can replace them
+	clientOpts := []client.ClientOpt{client.OptEndpoint(defaultEndpoint)}
+	if o.tracer != nil {
+		clientOpts = append(clientOpts, client.OptTracer(o.tracer))
+	}
+	c, err := client.New(append(clientOpts, o.clientOpts...)...)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Manager{path: path, tracer: o.tracer, client: c}, nil
 }
 
 // Close releases the manager's resources
