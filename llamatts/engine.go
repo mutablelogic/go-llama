@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync"
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
@@ -27,6 +28,7 @@ type Engine struct {
 // Model is a text to speech model, and its audio pipeline, loaded into
 // memory
 type Model struct {
+	mu     sync.Mutex // speaks one request at a time, and isn't closed as it does
 	model  *sys.Model
 	speech *sys.Speech
 }
@@ -45,8 +47,10 @@ func New(opts ...Opt) (*Engine, error) {
 	return &Engine{tracer: o.tracer}, nil
 }
 
-// Close unloads the audio pipeline, then the model
+// Close unloads the audio pipeline, then the model, once it isn't speaking
 func (m *Model) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var result error
 	if m.speech != nil {
 		result = errors.Join(result, m.speech.Close())

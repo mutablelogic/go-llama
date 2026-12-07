@@ -41,14 +41,20 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 		return nil, errClosed
 	}
 
-	// Download the model, when it isn't in the cache
+	// Download the model, when it isn't in the cache, and load it
 	model, err := m.DownloadModel(ctx, name, fn)
 	if err != nil {
 		return nil, err
 	}
+	return m.load(ctx, model.Path, keepAlive)
+}
 
+// load loads the model at the path, which is in the cache, with the
+// keep-alive, unless it's loaded, when it gets the keep-alive, and returns
+// it. Returns ErrNotFound when it isn't in the cache.
+func (m *Manager) load(ctx context.Context, path string, keepAlive time.Duration) (*schema.Model, error) {
 	// Wait for any other load, unload or delete of the model
-	unlock, err := m.locks.lock(ctx, model.Path)
+	unlock, err := m.locks.lock(ctx, path)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +62,8 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 
 	// The model as it is now, which may have been deleted, or loaded,
 	// since it downloaded
-	if model, err = m.GetModel(ctx, model.Path); err != nil {
+	model, err := m.GetModel(ctx, path)
+	if err != nil {
 		return nil, err
 	} else if model.Status == schema.ModelLoaded {
 		m.loadedMu.Lock()
@@ -95,8 +102,8 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 
 // UnloadModel unloads the model at the path from memory, and returns it,
 // which is then in the cache. Returns ErrNotFound when the model isn't
-// loaded, and the engine's error when it can't unload it, though it's no
-// longer loaded.
+// loaded, ErrConflict when a task is using it, and the engine's error when
+// it can't unload it, though it's no longer loaded.
 func (m *Manager) UnloadModel(ctx context.Context, path string) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.UnloadModel",
 		attribute.String("arg.path", path),
@@ -113,9 +120,13 @@ func (m *Manager) UnloadModel(ctx context.Context, path string) (_ *schema.Model
 	}
 	defer unlock()
 
-	// Remove the model from those loaded, and close it
+	// Remove the model from those loaded, unless it's in use, and close it
 	m.loadedMu.Lock()
 	loaded, exists := m.loaded[path]
+	if exists && loaded.users > 0 {
+		m.loadedMu.Unlock()
+		return nil, llama.ErrConflict.Withf("model is in use: %q", path)
+	}
 	delete(m.loaded, path)
 	m.loadedMu.Unlock()
 	if !exists {
@@ -131,6 +142,23 @@ func (m *Manager) UnloadModel(ctx context.Context, path string) (_ *schema.Model
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// release releases the loaded model, which a task was using, which is then
+// idle from now, or closed when it's the last use of it once the manager is
+// closed
+func (m *Manager) release(path string, loaded *loadedModel) {
+	m.loadedMu.Lock()
+	loaded.users--
+	loaded.used = time.Now()
+	closing := m.closed && loaded.users == 0
+	if closing {
+		delete(m.loaded, path)
+	}
+	m.loadedMu.Unlock()
+	if closing {
+		loaded.instance.Close()
+	}
+}
 
 // isClosed returns true once the manager is closed
 func (m *Manager) isClosed() bool {
@@ -154,7 +182,7 @@ func (m *Manager) touch(path string) {
 // and returns their paths, and any errors in closing them
 func (m *Manager) unloadIdle(now time.Time) ([]string, error) {
 	idle := func(loaded *loadedModel) bool {
-		return loaded.keepAlive > 0 && now.Sub(loaded.used) > loaded.keepAlive
+		return loaded.users == 0 && loaded.keepAlive > 0 && now.Sub(loaded.used) > loaded.keepAlive
 	}
 
 	// The models which are idle

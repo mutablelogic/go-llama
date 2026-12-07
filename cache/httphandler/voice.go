@@ -132,6 +132,7 @@ func voiceGetHandlers(manager *cache.Manager, router *httprouter.Router, documen
 			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Voice](), "Deleted voice, as it was")
 			op.ErrorResponse(http.StatusBadRequest, "Invalid name")
 			op.ErrorResponse(http.StatusNotFound, "Voice not found")
+			op.ErrorResponse(http.StatusConflict, "Voice is in use by a task")
 		})
 	})
 }

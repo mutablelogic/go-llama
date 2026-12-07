@@ -15,6 +15,7 @@ type Opt func(*opt) error
 type opt struct {
 	concurrency int
 	tracer      trace.Tracer
+	resources   llama.Resources
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -55,6 +56,15 @@ func WithConcurrency(n int) Opt {
 func WithTracer(tracer trace.Tracer) Opt {
 	return func(o *opt) error {
 		o.tracer = tracer
+		return nil
+	}
+}
+
+// WithResources sets the resources, such as models, which tasks use, such
+// as a cache. Without them, a task can't use any.
+func WithResources(resources llama.Resources) Opt {
+	return func(o *opt) error {
+		o.resources = resources
 		return nil
 	}
 }
