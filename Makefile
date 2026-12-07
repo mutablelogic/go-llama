@@ -12,7 +12,8 @@ VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
 # Paths for building. ggml, llama.cpp and whisper.cpp are built by the docker-cudaml
 # submodule, at the versions it pins, and installed to PREFIX
 BUILD_DIR ?= build
-PREFIX ?= $(abspath $(BUILD_DIR))/install
+PREFIX ?= $(BUILD_DIR)/install
+override PREFIX := $(abspath $(PREFIX))
 CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
 LIBS_PC := $(PREFIX)/lib/pkgconfig/llama.pc $(PREFIX)/lib/pkgconfig/whisper.pc
@@ -61,12 +62,19 @@ go-llama-client:
 
 # Build ggml, llama.cpp and whisper.cpp (with parakeet) with docker-cudaml, and install them to PREFIX.
 # Backends are detected (CUDA, Vulkan; Metal on macOS) and can be set
-# with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on
+# with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on. Build and install
+# are separate makes, so -j never installs before the build has finished
 libs: submodule
-	@$(MAKE) -C $(CUDAML) ggml llama whisper install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) ggml llama whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-$(LIBS_PC):
+# One libs build makes every file in LIBS_PC. They are chained, so make -j
+# runs it once: each later file is only built if the first build missed it
+$(firstword $(LIBS_PC)):
 	@$(MAKE) libs
+
+$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)): $(firstword $(LIBS_PC))
+	@test -f $@ || $(MAKE) libs
 
 #####################################################################
 # DOCKER

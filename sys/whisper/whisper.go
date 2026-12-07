@@ -103,9 +103,7 @@ func Whisper_full(ctx *Context, params FullParams, samples []float32) error {
 		return ErrBadParameter
 	}
 
-	// Free any allocated memory in params after use
-	defer params.Close()
-
+	// params is a copy: the caller keeps its prompt, and frees it with Close
 	// Run the model
 	if C.whisper_full((*C.struct_whisper_context)(ctx), (C.struct_whisper_full_params)(params), (*C.float)(&samples[0]), C.int(len(samples))) != 0 {
 		return ErrTranscriptionFailed

@@ -1,6 +1,7 @@
 package whisper
 
 import (
+	"sync"
 	"unsafe"
 )
 
@@ -42,6 +43,7 @@ type (
 // GLOBALS
 
 var (
+	logMu sync.RWMutex
 	cbLog func(level LogLevel, text string)
 )
 
@@ -75,7 +77,9 @@ func (v LogLevel) String() string {
 
 // Set logging output
 func Whisper_log_set(fn func(level LogLevel, text string)) {
+	logMu.Lock()
 	cbLog = fn
+	logMu.Unlock()
 	C.whisper_log_set_ex(C.bool(fn != nil))
 }
 
@@ -91,7 +95,10 @@ func Whisper_log(level LogLevel, text string, user_data unsafe.Pointer) {
 
 //export callLog
 func callLog(level C.enum_ggml_log_level, text *C.char, user_data unsafe.Pointer) {
-	if cbLog != nil {
-		cbLog(LogLevel(level), C.GoString(text))
+	logMu.RLock()
+	fn := cbLog
+	logMu.RUnlock()
+	if fn != nil {
+		fn(LogLevel(level), C.GoString(text))
 	}
 }

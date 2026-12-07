@@ -131,7 +131,7 @@ func (ctx *Context) Token(data TokenData) Token {
 
 // Return tokens for a segment
 func (ctx *Context) Tokens(n int) []Token {
-	if n >= ctx.NumSegments() {
+	if n < 0 || n >= ctx.NumSegments() {
 		return nil
 	}
 	t := int(C.whisper_full_n_tokens((*C.struct_whisper_context)(ctx), C.int(n)))

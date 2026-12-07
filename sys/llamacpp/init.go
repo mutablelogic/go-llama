@@ -5,6 +5,11 @@ package llamacpp
 */
 import "C"
 
+import (
+	// Packages
+	ggml "github.com/mutablelogic/go-llama/sys/ggml"
+)
+
 ///////////////////////////////////////////////////////////////////////////////
 // INITIALIZATION
 
@@ -21,6 +26,11 @@ func Init() error {
 // This should be called when completely done with llama.cpp
 func Cleanup() {
 	C.llama_go_cleanup()
+}
+
+//export goLoadBackends
+func goLoadBackends() {
+	ggml.LoadBackends()
 }
 
 // IsInitialized returns true if the backend has been initialized

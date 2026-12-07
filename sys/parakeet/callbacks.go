@@ -64,36 +64,41 @@ func unregister(ctx *Context) {
 	delete(cbs, unsafe.Pointer(ctx))
 }
 
-func lookup(user_data unsafe.Pointer) *callbacks {
+// lookup returns a copy of the callbacks for user_data, taken under the
+// lock, so register can change them while a callback runs
+func lookup(user_data unsafe.Pointer) callbacks {
 	cbMu.RLock()
 	defer cbMu.RUnlock()
-	return cbs[user_data]
+	if c := cbs[user_data]; c != nil {
+		return *c
+	}
+	return callbacks{}
 }
 
 //export parakeetSegmentCb
 func parakeetSegmentCb(ctx *C.struct_parakeet_context, state *C.struct_parakeet_state, n C.int, user_data unsafe.Pointer) {
-	if c := lookup(user_data); c != nil && c.segment != nil {
+	if c := lookup(user_data); c.segment != nil {
 		c.segment(int(n))
 	}
 }
 
 //export parakeetTokenCb
 func parakeetTokenCb(ctx *C.struct_parakeet_context, state *C.struct_parakeet_state, data *C.parakeet_token_data, user_data unsafe.Pointer) {
-	if c := lookup(user_data); c != nil && c.token != nil && data != nil {
+	if c := lookup(user_data); c.token != nil && data != nil {
 		c.token(TokenData(*data))
 	}
 }
 
 //export parakeetProgressCb
 func parakeetProgressCb(ctx *C.struct_parakeet_context, state *C.struct_parakeet_state, progress C.int, user_data unsafe.Pointer) {
-	if c := lookup(user_data); c != nil && c.progress != nil {
+	if c := lookup(user_data); c.progress != nil {
 		c.progress(int(progress))
 	}
 }
 
 //export parakeetAbortCb
 func parakeetAbortCb(user_data unsafe.Pointer) C.bool {
-	if c := lookup(user_data); c != nil && c.abort != nil {
+	if c := lookup(user_data); c.abort != nil {
 		return C.bool(c.abort())
 	}
 	return C.bool(false)
