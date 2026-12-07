@@ -27,6 +27,7 @@ const (
 	ErrNotFound
 	ErrModelNotLoaded
 	ErrNotEmbeddingModel
+	ErrConflict
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -64,6 +65,8 @@ func (e Error) String() string {
 		return "model not loaded"
 	case ErrNotEmbeddingModel:
 		return "model does not support embeddings"
+	case ErrConflict:
+		return "conflict"
 	default:
 		return fmt.Sprintf("error(%d)", int(e))
 	}

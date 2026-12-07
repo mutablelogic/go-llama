@@ -1,0 +1,143 @@
+[
+  {
+    "family": "Parakeet",
+    "capabilities": ["transcribe"],
+    "description": "NVIDIA Parakeet TDT 0.6B v3: fast, accurate speech to text in 25 European languages, with punctuation and word timestamps",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_0.bin"}
+    ]
+  },
+  {
+    "family": "Whisper",
+    "capabilities": ["transcribe", "translate"],
+    "description": "OpenAI Whisper tiny: the smallest and fastest multilingual model, for testing and low-power devices",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin"}
+    ]
+  },
+  {
+    "family": "Whisper",
+    "capabilities": ["transcribe", "translate"],
+    "description": "OpenAI Whisper base: small multilingual model, faster than real time on a CPU",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin"}
+    ]
+  },
+  {
+    "family": "Whisper",
+    "capabilities": ["transcribe", "translate"],
+    "description": "OpenAI Whisper small: multilingual, a good balance of speed and accuracy on a CPU",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin"}
+    ]
+  },
+  {
+    "family": "Whisper",
+    "capabilities": ["transcribe", "translate"],
+    "description": "OpenAI Whisper medium: multilingual, more accurate, best with a GPU",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin"}
+    ]
+  },
+  {
+    "family": "Whisper",
+    "capabilities": ["transcribe"],
+    "description": "OpenAI Whisper large v3 turbo: near large-v3 accuracy in 99 languages at several times the speed; doesn't translate",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"}
+    ]
+  },
+  {
+    "family": "Silero VAD",
+    "capabilities": ["vad"],
+    "description": "Silero voice activity detection v6.2: finds speech in audio, so whisper.cpp skips silence",
+    "files": [
+      {"type": "vad", "url": "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin"}
+    ]
+  },
+  {
+    "family": "Llama-3.2",
+    "capabilities": ["chat"],
+    "description": "Meta Llama 3.2 1B Instruct: small chat model with tool calling, 128K context",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"}
+    ]
+  },
+  {
+    "family": "Qwen3",
+    "capabilities": ["chat", "reasoning"],
+    "description": "Qwen3 0.6B: very small multilingual chat model, which can think before it answers",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf"}
+    ]
+  },
+  {
+    "family": "Gemma-3",
+    "capabilities": ["chat"],
+    "description": "Google Gemma 3 1B instruction tuned: small multilingual chat model, 32K context",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf"}
+    ]
+  },
+  {
+    "family": "Gemma-3",
+    "capabilities": ["chat", "vision"],
+    "description": "Google Gemma 3 4B instruction tuned: multilingual chat model which also reads images, 128K context",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/mmproj-model-f16.gguf"}
+    ]
+  },
+  {
+    "family": "EmbeddingGemma",
+    "capabilities": ["embedding"],
+    "description": "Google EmbeddingGemma 300M: multilingual text embeddings, for search and retrieval",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF/resolve/main/embeddinggemma-300M-Q8_0.gguf"}
+    ]
+  },
+  {
+    "family": "all-MiniLM-L6-v2",
+    "capabilities": ["embedding"],
+    "description": "all-MiniLM-L6-v2: tiny, fast English sentence embeddings (384 dimensions)",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/main/all-MiniLM-L6-v2-Q4_K_M.gguf"}
+    ]
+  },
+  {
+    "family": "Kokoro",
+    "capabilities": ["speech"],
+    "description": "Kokoro 82M: natural English text to speech (US and UK), with many voices, from phonemes; no voice cloning",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf"}
+    ]
+  },
+  {
+    "family": "Soprano",
+    "capabilities": ["speech"],
+    "description": "Soprano 1.1 80M: fast English text to speech with one voice; the whole utterance is generated before it plays",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/Soprano-1.1-80M-Q8_0.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/mmproj-Soprano-1.1-80M-F16.gguf"}
+    ]
+  },
+  {
+    "family": "Qwen3-TTS",
+    "capabilities": ["speech", "voice-clone"],
+    "description": "Qwen3-TTS 1.7B: multilingual text to speech which clones a voice from a short sample, and streams; slow without a GPU",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"}
+    ]
+  },
+  {
+    "family": "tiny-voca",
+    "capabilities": ["speech"],
+    "description": "tiny-voca: a very small text to speech model, for testing the pipeline rather than for listening",
+    "files": [
+      {"type": "model", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/tiny-voca-F32.gguf"},
+      {"type": "mmproj", "url": "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/mmproj-tiny-voca-F32.gguf"}
+    ]
+  }
+]
