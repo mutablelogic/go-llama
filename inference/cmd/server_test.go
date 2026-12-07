@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	// Packages
 	kong "github.com/alecthomas/kong"
+	client "github.com/mutablelogic/go-client"
 	llama "github.com/mutablelogic/go-llama"
 	cachepkg "github.com/mutablelogic/go-llama/cache"
 	cacheschema "github.com/mutablelogic/go-llama/cache/schema"
@@ -26,12 +28,13 @@ import (
 	trace "go.opentelemetry.io/otel/trace"
 )
 
-// command is a server.Cmd for the tests, with a context, a logger and a
-// cache folder
+// command is a server.Cmd for the tests, with a context, a logger, a
+// cache folder, and a client endpoint
 type command struct {
 	server.Cmd
 	ctx      context.Context
 	cacheDir func() (string, error)
+	endpoint string
 }
 
 func (c command) Context() context.Context { return c.ctx }
@@ -41,6 +44,11 @@ func (c command) WithContext(ctx context.Context) server.Cmd {
 }
 func (c command) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 func (c command) Tracer() trace.Tracer { return nil }
+func (c command) IsTerm() int          { return 0 }
+func (c command) IsDebug() bool        { return false }
+func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
+	return c.endpoint, []client.ClientOpt{client.OptTimeout(5 * time.Second)}, nil
+}
 func (c command) CacheDir() (string, error) {
 	if c.cacheDir == nil {
 		return "", errors.New("no cache folder")

@@ -22,7 +22,7 @@ type ClientCommands struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithClient creates a client of the cache's API, from the command's
+// WithClient creates a client of the server's API, from the command's
 // endpoint and options, and calls the function with it, in a span with the
 // name
 func WithClient(ctx server.Cmd, span string, fn func(context.Context, *httpclient.Client) error) (err error) {
