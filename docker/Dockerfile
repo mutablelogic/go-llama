@@ -4,10 +4,10 @@
 # tag of the submodule, so it links the libraries it was tested with. ggml's
 # backends are picked at runtime: CUDA, else Vulkan, else the best CPU variant.
 #
-#   ML_TAG  the base images' tag: <version>-<arch>, or <version>-jetson-arm64
+#   ML_TAG  the base images' tag: <version>-<arch>, <version>-jetson-arm64, or latest
 
 ARG ML_REGISTRY=ghcr.io/mutablelogic
-ARG ML_TAG
+ARG ML_TAG=latest
 
 ###############################################################################
 # Build
