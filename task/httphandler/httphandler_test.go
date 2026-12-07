@@ -134,3 +134,39 @@ func Test_Task_003(t *testing.T) {
 	status, _ = server.Do(t, http.MethodPost, "task/"+uuid.New().String()+"/cancel", nil)
 	assert.Equal(http.StatusNotFound, status)
 }
+
+func Test_Task_004(t *testing.T) {
+	// A page of the tasks of a kind is listed, in the order they were added,
+	// with the count of all those of the kind
+	assert := assert.New(t)
+	manager, server := newServer(t)
+	add := func(kind string) uuid.UUID {
+		added, err := manager.Add(context.Background(), testTask{kind: kind, run: func(llama.TaskContext) error { return nil }})
+		require.NoError(t, err)
+		_, err = manager.Wait(context.Background(), added.ID)
+		require.NoError(t, err)
+		return added.ID
+	}
+	var ids []uuid.UUID
+	for i := range 4 {
+		ids = append(ids, add("page"))
+		if i == 1 {
+			add("other")
+		}
+	}
+	list := func(query string) []uuid.UUID {
+		var list schema.TaskList
+		require.Equal(t, http.StatusOK, server.JSON(t, http.MethodGet, "task?kind=page&"+query, nil, &list))
+		assert.Equal(uint64(4), list.Count, query)
+		var got []uuid.UUID
+		for _, task := range list.Body {
+			got = append(got, task.ID)
+		}
+		return got
+	}
+	assert.Equal(ids, list(""))
+	assert.Equal(ids[1:3], list("offset=1&limit=2"))
+	assert.Equal(ids[3:], list("offset=3&limit=2"))
+	assert.Equal(ids[:1], list("limit=1"))
+	assert.Empty(list("offset=4"))
+}
