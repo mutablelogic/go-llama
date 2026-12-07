@@ -238,3 +238,29 @@ func Test_LoadModel_007(t *testing.T) {
 	assert.NoError(err)
 	assert.Equal([]string{model.Path}, unloaded)
 }
+
+func Test_LoadModel_008(t *testing.T) {
+	// A model which loads as the manager closes is unloaded, and a model
+	// isn't loaded once it's closed
+	assert := assert.New(t)
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, Wait: make(chan struct{}), Loading: make(chan struct{})}
+	srv := server(t)
+	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(e))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
+		done <- err
+	}()
+	<-e.Loading
+	assert.NoError(manager.Close())
+	close(e.Wait)
+	assert.ErrorIs(<-done, llama.ErrConflict)
+	assert.Equal(1, e.Loads())
+	assert.Equal(1, e.Unloads())
+
+	_, err = manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
+	assert.ErrorIs(err, llama.ErrConflict)
+}
