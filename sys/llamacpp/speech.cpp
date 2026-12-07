@@ -241,18 +241,25 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
     llama_memory_clear(llama_get_memory(lctx), true);
     llama_sampler_reset(smpl);
 
-    // Without a speaker, a model with predefined voices speaks with the first
+    // Without a speaker, a model with predefined voices speaks with the one
+    // the template voice names, else the first, as llama-tts does. A template
+    // voice which isn't predefined (LFM3-Audio's "male") only goes to the template
     mtmd_bitmap *default_voice = nullptr;
     std::string voice_name = (params.voice && params.voice[0]) ? params.voice : "";
     if (!params.speaker && mtmd_gen_audio_get_info(mctx).n_voices > 0) {
-        if (voice_name.empty()) {
-            const char *name = mtmd_gen_audio_voice_name(mctx, 0);
-            voice_name = name ? name : "";
+        if (!voice_name.empty()) {
+            default_voice = mtmd_gen_audio_get_voice(mctx, voice_name.c_str());
         }
-        default_voice = mtmd_gen_audio_get_voice(mctx, voice_name.c_str());
         if (!default_voice) {
-            llama_go_set_error("no such voice: " + voice_name);
-            return -1;
+            const char *name = mtmd_gen_audio_voice_name(mctx, 0);
+            default_voice = name ? mtmd_gen_audio_get_voice(mctx, name) : nullptr;
+            if (!default_voice) {
+                llama_go_set_error("failed to load the model's default voice");
+                return -1;
+            }
+            if (voice_name.empty()) {
+                voice_name = name;
+            }
         }
         params.speaker = default_voice;
     }

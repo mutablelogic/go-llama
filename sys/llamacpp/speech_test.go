@@ -240,6 +240,24 @@ func TestSpeechKokoro(t *testing.T) {
 		samples, rate, _ := speak(t, speech, model, speechText, llamacpp.DefaultSpeakParams())
 		checkSpeech(t, speechText, samples, rate)
 	})
+
+	t.Run("SpeakVoiceName", func(t *testing.T) {
+		// A predefined voice by name, without loading it
+		params := llamacpp.DefaultSpeakParams()
+		params.Voice = "bm_george"
+		samples, rate, _ := speak(t, speech, model, speechText, params)
+		checkSpeech(t, speechText, samples, rate)
+	})
+
+	t.Run("SpeakTemplateVoice", func(t *testing.T) {
+		// A voice name which isn't predefined goes only to the template, and
+		// the default voice speaks. Kokoro's template reads the accent from
+		// the name, so the words aren't checked
+		params := llamacpp.DefaultSpeakParams()
+		params.Voice = "not-predefined"
+		samples, _, _ := speak(t, speech, model, speechText, params)
+		assert.NotEmpty(t, samples)
+	})
 }
 
 ///////////////////////////////////////////////////////////////////////////////

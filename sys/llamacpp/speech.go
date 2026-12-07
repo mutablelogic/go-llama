@@ -57,6 +57,7 @@ type Voice struct {
 type SpeakParams struct {
 	Lang        string  // Language, such as "en" (empty = model default)
 	Speaker     *Voice  // Voice or speaker reference (nil = the model's first voice, if it has any)
+	Voice       string  // Voice for the tts template, such as LFM3-Audio's "male" (empty = Speaker's name, or the model's default)
 	SpeakerText string  // Transcript of the speaker reference, for models which use it
 	TopK        int32   // Audio frame sampling
 	TopP        float32 // Audio frame sampling
@@ -291,11 +292,14 @@ func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, tex
 	h := cgo.NewHandle(cb)
 	defer h.Delete()
 
+	// The template voice is Voice, else the predefined Speaker's name
 	var speaker unsafe.Pointer
-	var voice string
+	voice := params.Voice
 	if params.Speaker != nil {
 		speaker = params.Speaker.handle
-		voice = params.Speaker.name
+		if voice == "" {
+			voice = params.Speaker.name
+		}
 	}
 	cVoice := C.CString(voice)
 	defer C.free(unsafe.Pointer(cVoice))
