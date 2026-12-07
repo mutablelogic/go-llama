@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
+	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
 	test "github.com/mutablelogic/go-llama/cache/test"
 	assert "github.com/stretchr/testify/assert"
@@ -124,4 +128,49 @@ func Test_WithVoice_001(t *testing.T) {
 	})
 	assert.ErrorIs(err, llama.ErrNotFound)
 	assert.False(called)
+}
+
+func Test_WithModel_004(t *testing.T) {
+	// A common model whose mmproj didn't download is downloaded before it's
+	// loaded
+	assert := assert.New(t)
+	var fail atomic.Bool
+	fail.Store(true)
+	e := &test.Engine{Kind: schema.EngineLlamaTTS}
+	srv := test.NewHandlerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail.Load() && strings.Contains(r.URL.Path, "mmproj") {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeFile(w, r, testModel)
+	}))
+	manager := test.NewManager(t, test.WithServer(t, srv), cache.WithEngine(e))
+	_, err := manager.DownloadModel(context.Background(), kokoroPath, nil)
+	require.Error(t, err)
+
+	fail.Store(false)
+	err = manager.WithModel(context.Background(), kokoroPath, func(llama.Instance) error { return nil })
+	require.NoError(t, err)
+	model, err := manager.GetModel(context.Background(), kokoroPath)
+	require.NoError(t, err)
+	assert.Len(model.Files, 2, "the model and its mmproj")
+	assert.Equal(1, e.Loads())
+}
+
+func Test_WithModel_005(t *testing.T) {
+	// A model which is in use as the manager closes returns the error of
+	// unloading it, once it's released
+	assert := assert.New(t)
+	errClose := errors.New("close")
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, CloseErr: errClose}
+	srv, manager := server(t), loadManager(t, e)
+	model, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	require.NoError(t, err)
+
+	err = manager.WithModel(context.Background(), model.Path, func(llama.Instance) error {
+		assert.NoError(manager.Close(), "in use, so not unloaded")
+		return nil
+	})
+	assert.ErrorIs(err, errClose)
+	assert.Equal(1, e.Unloads())
 }

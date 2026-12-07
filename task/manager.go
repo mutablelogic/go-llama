@@ -141,8 +141,15 @@ func (m *Manager) Do(ctx context.Context, task llama.Task) (*schema.Task, error)
 	m.mu.Lock()
 	status := e.snapshot()
 	m.mu.Unlock()
-	if _, err := m.Remove(added.ID); err != nil && !errors.Is(err, llama.ErrNotFound) {
-		return status, errors.Join(e.err, err)
+	// The task may have been removed already, such as with its API, but a
+	// task which is kept wasn't removed, whatever the error
+	if _, err := m.Remove(added.ID); err != nil {
+		m.mu.Lock()
+		_, kept := m.tasks[added.ID]
+		m.mu.Unlock()
+		if kept {
+			return status, errors.Join(e.err, err)
+		}
 	}
 	return status, e.err
 }
@@ -222,7 +229,8 @@ func (m *Manager) Wait(ctx context.Context, id uuid.UUID) (*schema.Task, error) 
 }
 
 // Remove removes the task, which has finished, once its Delete releases
-// what it keeps, and returns it. Returns ErrNotFound, ErrConflict when it
+// what it keeps, and returns it. Delete is called with the manager locked,
+// so it mustn't call the manager. Returns ErrNotFound, ErrConflict when it
 // hasn't finished, or Delete's error, when the task isn't removed.
 func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 	m.mu.Lock()
