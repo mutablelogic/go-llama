@@ -36,8 +36,11 @@ const manifestFile = ".model.json"
 // the file downloads. When the model is already in the cache, from the same
 // URL, it's returned, and while another call downloads it, this call waits
 // for it. A download which fails is resumed by the next, when the server
-// gives the file a strong ETag; Run removes those not resumed. Returns ErrInvalidArgument when the URL isn't one of these, or the
-// model's file is in the cache from another URL.
+// gives the file a strong ETag; Run removes those not resumed. A file is
+// added to the model's other files, such as the parts of a split model, with
+// its type from the common models, or as a model. Returns
+// ErrInvalidArgument when the URL isn't one of these, or the model's file is
+// in the cache from another URL.
 func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.LoadModel",
 		attribute.String("arg.url", url),
@@ -59,18 +62,25 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 	defer unlock()
 
 	// Return the model when the file is already in the cache, from the same
-	// URL, or refuse to replace it with a file from another URL
-	if model, err := m.GetModel(ctx, src.path()); err == nil && model.Status != schema.ModelAvailable {
-		for _, file := range model.Files {
-			if file.Name != src.file {
+	// URL, or refuse to replace it with a file from another URL. The file's
+	// type is the common model's, when it's one.
+	existing, err := m.GetModel(ctx, src.path())
+	if err != nil && !errors.Is(err, llama.ErrNotFound) {
+		return nil, err
+	}
+	if existing != nil && existing.Status != schema.ModelAvailable {
+		for _, file := range existing.Files {
+			switch {
+			case file.Name != src.file:
 				continue
+			case file.URL != "" && file.URL != src.url.String():
+				return nil, llama.ErrInvalidArgument.Withf("%s: already in the cache, from %q", existing.Path, file.URL)
+			default:
+				return existing, nil
 			}
-			if file.URL != "" && file.URL != src.url.String() {
-				return nil, llama.ErrInvalidArgument.Withf("%s: already in the cache, from %q", model.Path, file.URL)
-			}
-			return model, nil
 		}
 	}
+	fileType := commonFileType(src)
 
 	// Download the file
 	size, err := m.download(ctx, src, dir, fn)
@@ -78,16 +88,22 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		return nil, err
 	}
 
-	// Write the model's manifest
-	model := &schema.Model{
-		Path:    src.path(),
-		Repo:    src.repo,
-		Variant: src.variant,
-		Files: []schema.ModelFile{
-			{Name: src.file, Size: size, Type: schema.FileModel, URL: src.url.String()},
-		},
-		CreatedAt: time.Now().UTC().Truncate(time.Second),
+	// Add the file to the model's manifest, or write a new one
+	m.mu.RLock()
+	model, err := m.readManifest(dir)
+	m.mu.RUnlock()
+	if err != nil {
+		model = &schema.Model{
+			Repo:      src.repo,
+			Variant:   src.variant,
+			CreatedAt: time.Now().UTC().Truncate(time.Second),
+		}
 	}
+	model.Path, model.Status = src.path(), ""
+	model.Files = slices.DeleteFunc(model.Files, func(file schema.ModelFile) bool {
+		return file.Name == src.file
+	})
+	model.Files = append(model.Files, schema.ModelFile{Name: src.file, Size: size, Type: fileType, URL: src.url.String()})
 	if err := m.writeManifest(dir, model); err != nil {
 		return nil, err
 	}
@@ -106,10 +122,8 @@ func (m *Manager) GetModel(ctx context.Context, path string) (_ *schema.Model, e
 	defer func() { endSpan(err) }()
 
 	// Check the path is a directory within the cache
-	for _, part := range strings.Split(path, "/") {
-		if !validName(part) {
-			return nil, llama.ErrInvalidArgument.Withf("invalid path: %q", path)
-		}
+	if !validPath(path) {
+		return nil, llama.ErrInvalidArgument.Withf("invalid path: %q", path)
 	}
 
 	// The common models
@@ -145,19 +159,19 @@ func (m *Manager) DeleteModel(ctx context.Context, path string) (_ *schema.Model
 	)
 	defer func() { endSpan(err) }()
 
-	// Wait for any download of the model
-	model, err := m.GetModel(ctx, path)
-	if err != nil {
-		return nil, err
+	// Wait for any download of the model, even its first, which has no
+	// manifest until it's done
+	if !validPath(path) {
+		return nil, llama.ErrInvalidArgument.Withf("invalid path: %q", path)
 	}
-	unlock, err := m.locks.lock(ctx, model.Path)
+	unlock, err := m.locks.lock(ctx, path)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
 
-	// Get the model again, as a download may have changed it
-	model, err = m.GetModel(ctx, path)
+	// Get the model, as any download left it
+	model, err := m.GetModel(ctx, path)
 	if err != nil {
 		return nil, err
 	} else if model.Status == schema.ModelAvailable {
@@ -262,6 +276,21 @@ func (m *Manager) readManifest(dir string) (*schema.Model, error) {
 	model.Path = filepath.ToSlash(rel)
 	model.Status = schema.ModelCached
 	return &model, nil
+}
+
+// commonFileType returns the type of the source's file, from the common
+// models, or that it's a model, when it isn't one of theirs
+func commonFileType(src *source) schema.FileType {
+	if common, err := catalogue(); err == nil {
+		if model, exists := common[src.path()]; exists {
+			for _, file := range model.Files {
+				if file.Name == src.file {
+					return file.Type
+				}
+			}
+		}
+	}
+	return schema.FileModel
 }
 
 // withCommon sets a cached model's description, family and capabilities

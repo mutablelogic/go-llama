@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,15 @@ const (
 	// tempRetention is how long a temporary file is kept, which is one a
 	// write left, such as when the process stopped
 	tempRetention = time.Hour
+)
+
+var (
+	// rePartial matches a partial download, and where it's from
+	rePartial = regexp.MustCompile(`^\..+` + regexp.QuoteMeta(partSuffix) + `(` + regexp.QuoteMeta(metaSuffix) + `)?$`)
+
+	// reTemp matches a temporary file, which os.CreateTemp names with
+	// digits after the pattern
+	reTemp = regexp.MustCompile(`^\..+\.\d+$`)
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -91,13 +101,18 @@ func (m *Manager) prune(ctx context.Context, now time.Time) error {
 			return nil
 		}
 
-		// Only the hidden files the cache writes, other than manifests
-		if !strings.HasPrefix(name, ".") || name == manifestFile || filepath.Dir(path) == m.path {
+		// Only the files the cache writes: partial downloads, and temporary
+		// files, not in the cache's directory
+		var retention time.Duration
+		switch {
+		case filepath.Dir(path) == m.path:
 			return nil
-		}
-		retention := tempRetention
-		if strings.HasSuffix(name, partSuffix) || strings.HasSuffix(name, partSuffix+metaSuffix) {
+		case rePartial.MatchString(name):
 			retention = PartialRetention
+		case reTemp.MatchString(name):
+			retention = tempRetention
+		default:
+			return nil
 		}
 		info, err := d.Info()
 		if err != nil || now.Sub(info.ModTime()) < retention {

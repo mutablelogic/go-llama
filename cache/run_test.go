@@ -13,6 +13,7 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
+	cache "github.com/mutablelogic/go-llama/cache"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -172,6 +173,35 @@ func Test_Resume_004(t *testing.T) {
 	}
 }
 
+func Test_Resume_005(t *testing.T) {
+	// When a resumed download gets the whole file, as it has changed, the
+	// partial file is emptied before its new ETag is recorded, so a process
+	// which stops then doesn't keep the old bytes as the new file's
+	assert := assert.New(t)
+	dir := t.TempDir()
+	url := "https://example.com/org/repo/stories-Q8_0.gguf"
+	writePartial(t, dir, url, `"v1"`, 1000)
+	part := filepath.Join(dir, ".stories-Q8_0.gguf.part")
+
+	assert.NoError(cache.Response(part, url, 1000, http.StatusOK, `"v2"`))
+	info, err := os.Stat(part)
+	if assert.NoError(err) {
+		assert.Zero(info.Size())
+	}
+	meta, err := os.ReadFile(part + ".json")
+	if assert.NoError(err) {
+		assert.Contains(string(meta), `v2`)
+	}
+
+	// The rest of the file keeps it
+	writePartial(t, dir, url, `"v1"`, 1000)
+	assert.NoError(cache.Response(part, url, 1000, http.StatusPartialContent, `"v1"`))
+	info, err = os.Stat(part)
+	if assert.NoError(err) {
+		assert.Equal(int64(1000), info.Size())
+	}
+}
+
 func Test_Prune_001(t *testing.T) {
 	// Old partial downloads and temporary files, and empty directories, are
 	// removed, but not manifests, models, or what's downloading
@@ -202,6 +232,8 @@ func Test_Prune_001(t *testing.T) {
 	manifest := file("org/d/m/.model.json", 30*day)
 	model := file("org/d/m/m.gguf", 30*day)
 	locked := file("org/e/m/.m.gguf.part", 8*day)
+	gitignore := file("org/g/m/.gitignore", 30*day)
+	hidden := file("org/g/m/.notes.part.txt", 30*day)
 	empty := filepath.Join(root, "org", "f", "m")
 	if err := os.MkdirAll(empty, 0o755); err != nil {
 		t.Fatal(err)
@@ -220,6 +252,8 @@ func Test_Prune_001(t *testing.T) {
 	assert.FileExists(manifest)
 	assert.FileExists(model)
 	assert.FileExists(locked)
+	assert.FileExists(gitignore, "not the cache's")
+	assert.FileExists(hidden, "not the cache's")
 	assert.NoDirExists(filepath.Join(root, "org", "f"))
 	assert.DirExists(filepath.Join(root, "org"))
 }

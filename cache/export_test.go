@@ -2,6 +2,8 @@ package cache
 
 import (
 	"context"
+	"net/http"
+	"os"
 	"time"
 )
 
@@ -34,4 +36,16 @@ func (m *Manager) Lock(path string) func() {
 		panic(err)
 	}
 	return unlock
+}
+
+// Response runs a download's response check on the partial file at path,
+// resumed from offset, with a response of the status and ETag, for the tests
+func Response(path, url string, offset int64, status int, etag string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	d := &download{f: f, url: url, offset: offset}
+	return d.response(&http.Response{StatusCode: status, Header: http.Header{"Etag": {etag}}})
 }

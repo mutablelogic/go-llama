@@ -66,6 +66,9 @@ func Test_Source_002(t *testing.T) {
 		"https://example.com/",
 		"hf://org/repo/../model.gguf",
 		"hf://org/repo/.hidden.gguf",
+		"http://../escaped/model.gguf",
+		"http://./model.gguf",
+		"https://huggingface.co/../repo/resolve/main/model.gguf",
 	} {
 		_, err := cache.ParseSource(url)
 		assert.ErrorIs(t, err, llama.ErrInvalidArgument, url)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	// Packages
+	client "github.com/mutablelogic/go-client"
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
@@ -35,6 +37,13 @@ func server(t *testing.T) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// roundTripper is a function which is an http.RoundTripper
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (fn roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return fn(r)
 }
 
 // newManager returns a manager of a new directory
@@ -152,7 +161,7 @@ func Test_LoadModel_005(t *testing.T) {
 		t.FailNow()
 	}
 	t.Log(model)
-	assert.Equal("ggml-org/tiny-voca-GGUF/F32", model.Path)
+	assert.Equal("ggml-org/tiny-voca-GGUF/tiny-voca-F32", model.Path)
 	if assert.Len(model.Files, 1) {
 		assert.Greater(model.Files[0].Size, int64(10_000_000))
 	}
@@ -260,6 +269,101 @@ func Test_LoadModel_009(t *testing.T) {
 
 	close(release)
 	assert.NoError(<-done)
+}
+
+func Test_LoadModel_010(t *testing.T) {
+	// The parts of a split model are one model, with both files
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	first, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	second, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00002-of-00002.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.Equal(first.Path, second.Path)
+	assert.Equal(first.CreatedAt, second.CreatedAt)
+	if assert.Len(second.Files, 2) {
+		assert.Equal("Big-Q8_0-00001-of-00002.gguf", second.Files[0].Name)
+		assert.Equal("Big-Q8_0-00002-of-00002.gguf", second.Files[1].Name)
+	}
+
+	// Each is in the cache, and both are deleted with the model
+	again, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
+	if assert.NoError(err) {
+		assert.Equal(second, again)
+	}
+	_, err = manager.DeleteModel(context.Background(), second.Path)
+	assert.NoError(err)
+	assert.NoDirExists(filepath.Join(manager.Path(), "127.0.0.1"))
+}
+
+func Test_LoadModel_011(t *testing.T) {
+	// A common model's file has the common model's type, such as Silero's,
+	// which is vad
+	assert := assert.New(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, testModel)
+	}))
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Send the requests to Hugging Face to the test server
+	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithClientOpts(client.OptTransport(func(http.RoundTripper) http.RoundTripper {
+		return roundTripper(func(r *http.Request) (*http.Response, error) {
+			r = r.Clone(r.Context())
+			r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+			return http.DefaultTransport.RoundTrip(r)
+		})
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.Close() })
+
+	model, err := manager.LoadModel(context.Background(), "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.Equal("Silero VAD", model.Family)
+	if assert.Len(model.Files, 1) {
+		assert.Equal(schema.FileVAD, model.Files[0].Type)
+	}
+}
+
+func Test_DeleteModel_006(t *testing.T) {
+	// Deleting a model waits for its first download, which has no manifest
+	// until it's done
+	assert := assert.New(t)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		http.ServeFile(w, r, testModel)
+	}))
+	t.Cleanup(srv.Close)
+	manager := newManager(t)
+
+	done := make(chan error)
+	go func() {
+		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := manager.DeleteModel(ctx, "127.0.0.1/org/repo/stories-Q8_0")
+	assert.ErrorIs(err, context.DeadlineExceeded, "waits, rather than not finding it")
+
+	close(release)
+	assert.NoError(<-done)
+	_, err = manager.DeleteModel(context.Background(), "127.0.0.1/org/repo/stories-Q8_0")
+	assert.NoError(err)
 }
 
 func Test_GetModel_001(t *testing.T) {

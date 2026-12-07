@@ -154,6 +154,15 @@ func (d *download) response(resp *http.Response) error {
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return nil
 	}
+	// A response which isn't the rest of the file replaces the partial file,
+	// which is emptied before the new ETag is recorded, so the old bytes are
+	// never resumed as the new file's
+	if resp.StatusCode != http.StatusPartialContent {
+		d.offset = 0
+		if err := d.f.Truncate(0); err != nil {
+			return err
+		}
+	}
 	etag := resp.Header.Get("ETag")
 	if !strongETag(etag) {
 		etag = ""

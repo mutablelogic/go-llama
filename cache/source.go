@@ -45,21 +45,32 @@ var reSplit = regexp.MustCompile(`-\d{5}-of-\d{5}$`)
 //   - hf://org/repo[@branch]/path/file
 //   - https://huggingface.co/org/repo/resolve/branch/path/file, or /blob/
 //   - any other http or https URL of a file
+//
+// Every part of the model's directory, including a host, must be a valid
+// name, so it's always within the cache.
 func parseSource(rawurl string) (*source, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil {
 		return nil, llama.ErrInvalidArgument.Withf("url: %v", err)
 	}
+	var src *source
 	switch {
 	case u.Scheme == "hf":
-		return parseHFScheme(u)
+		src, err = parseHFScheme(u)
 	case (u.Scheme == "https" || u.Scheme == "http") && u.Host == hostHuggingFace:
-		return parseHFURL(u)
+		src, err = parseHFURL(u)
 	case (u.Scheme == "https" || u.Scheme == "http") && u.Host != "":
-		return parseHTTPURL(u)
+		src, err = parseHTTPURL(u)
 	default:
 		return nil, llama.ErrInvalidArgument.Withf("unsupported url: %q", rawurl)
 	}
+	if err != nil {
+		return nil, err
+	}
+	if !validPath(src.path()) || !validName(src.file) {
+		return nil, llama.ErrInvalidArgument.Withf("invalid url: %q", rawurl)
+	}
+	return src, nil
 }
 
 // parseHFScheme parses hf://org/repo[@branch]/path/file
@@ -113,7 +124,7 @@ func parseHTTPURL(u *url.URL) (*source, error) {
 	if len(parts) == 0 {
 		return nil, llama.ErrInvalidArgument.Withf("expected the url of a file: %q", u.String())
 	}
-	for _, part := range parts {
+	for _, part := range append([]string{u.Hostname()}, parts...) {
 		if !validName(part) {
 			return nil, llama.ErrInvalidArgument.Withf("invalid url: %q", u.String())
 		}
@@ -155,6 +166,16 @@ func splitPath(p string) []string {
 		}
 	}
 	return parts
+}
+
+// validPath is whether each part of a slash-separated path is a valid name
+func validPath(path string) bool {
+	for _, part := range strings.Split(path, "/") {
+		if !validName(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // validName is whether a part of a path can be a directory or file in the
