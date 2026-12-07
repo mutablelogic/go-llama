@@ -13,6 +13,7 @@ import (
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
+	llama "github.com/mutablelogic/go-llama"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
 	attribute "go.opentelemetry.io/otel/attribute"
 )
@@ -47,6 +48,20 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 	}
 	dir := filepath.Join(m.path, filepath.FromSlash(src.path()))
 
+	// Return the model when the file is already in the cache, from the same
+	// URL, or refuse to replace it with a file from another URL
+	if model, err := m.GetModel(ctx, src.path()); err == nil && model.Status != schema.ModelAvailable {
+		for _, file := range model.Files {
+			if file.Name != src.file {
+				continue
+			}
+			if file.URL != "" && file.URL != src.url.String() {
+				return nil, llama.ErrInvalidArgument.Withf("%s: already in the cache, from %q", model.Path, file.URL)
+			}
+			return model, nil
+		}
+	}
+
 	// Download the file
 	size, err := m.download(ctx, src, dir, fn)
 	if err != nil {
@@ -59,7 +74,7 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		Repo:    src.repo,
 		Variant: src.variant,
 		Files: []schema.ModelFile{
-			{Name: src.file, Size: size, Type: schema.FileModel, URL: url},
+			{Name: src.file, Size: size, Type: schema.FileModel, URL: src.url.String()},
 		},
 		CreatedAt: time.Now().UTC().Truncate(time.Second),
 	}
@@ -67,8 +82,47 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		return nil, err
 	}
 
-	// Return success
-	return model, nil
+	// Return the model, with what's known of it from the common models
+	return m.GetModel(ctx, model.Path)
+}
+
+// GetModel returns the model at the path, which is its directory relative
+// to the cache's directory: the model in the cache, or else the common model,
+// which is available to download. Returns ErrNotFound when it's neither.
+func (m *Manager) GetModel(ctx context.Context, path string) (_ *schema.Model, err error) {
+	_, endSpan := otel.StartSpan(m.tracer, ctx, "cache.GetModel",
+		attribute.String("arg.path", path),
+	)
+	defer func() { endSpan(err) }()
+
+	// Check the path is a directory within the cache
+	for _, part := range strings.Split(path, "/") {
+		if !validName(part) {
+			return nil, llama.ErrInvalidArgument.Withf("invalid path: %q", path)
+		}
+	}
+
+	// The common models
+	common, err := catalogue()
+	if err != nil {
+		return nil, err
+	}
+
+	// The model in the cache, or else the common model
+	m.mu.RLock()
+	model, err := m.readManifest(filepath.Join(m.path, filepath.FromSlash(path)))
+	m.mu.RUnlock()
+	switch {
+	case err == nil:
+		withCommon(model, common[model.Path])
+		return model, nil
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
+	case common[path] != nil:
+		return common[path], nil
+	default:
+		return nil, llama.ErrNotFound.Withf("model: %q", path)
+	}
 }
 
 // ListModels returns the models in the cache, and the common models which
@@ -94,19 +148,8 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (
 	}
 	models := make([]*schema.Model, 0, len(cached)+len(common))
 	for _, model := range cached {
-		model.Status = schema.ModelCached
-		if c, exists := common[model.Path]; exists {
-			if model.Description == "" {
-				model.Description = c.Description
-			}
-			if model.Family == "" {
-				model.Family = c.Family
-			}
-			if len(model.Capabilities) == 0 {
-				model.Capabilities = c.Capabilities
-			}
-			delete(common, model.Path)
-		}
+		withCommon(model, common[model.Path])
+		delete(common, model.Path)
 		models = append(models, model)
 	}
 
@@ -138,6 +181,43 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// readManifest returns the model in the directory, from its manifest, as
+// cached, with its path relative to the cache's directory
+func (m *Manager) readManifest(dir string) (*schema.Model, error) {
+	data, err := os.ReadFile(filepath.Join(dir, manifestFile))
+	if err != nil {
+		return nil, err
+	}
+	var model schema.Model
+	if err := json.Unmarshal(data, &model); err != nil {
+		return nil, llama.ErrInvalidModel.Withf("%s: %v", manifestFile, err)
+	}
+	rel, err := filepath.Rel(m.path, dir)
+	if err != nil {
+		return nil, err
+	}
+	model.Path = filepath.ToSlash(rel)
+	model.Status = schema.ModelCached
+	return &model, nil
+}
+
+// withCommon sets a cached model's description, family and capabilities
+// from the common model, when it's one and they aren't set
+func withCommon(model, common *schema.Model) {
+	if common == nil {
+		return
+	}
+	if model.Description == "" {
+		model.Description = common.Description
+	}
+	if model.Family == "" {
+		model.Family = common.Family
+	}
+	if len(model.Capabilities) == 0 {
+		model.Capabilities = common.Capabilities
+	}
+}
 
 // matchModel returns true when the model matches every filter of the request
 func matchModel(model *schema.Model, req schema.ModelListRequest) bool {
@@ -180,20 +260,9 @@ func (m *Manager) readManifests() ([]*schema.Model, error) {
 		if d.Name() != manifestFile {
 			return nil
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil
+		if model, err := m.readManifest(filepath.Dir(path)); err == nil {
+			result = append(result, model)
 		}
-		var model schema.Model
-		if err := json.Unmarshal(data, &model); err != nil {
-			return nil
-		}
-		rel, err := filepath.Rel(m.path, filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		model.Path = filepath.ToSlash(rel)
-		result = append(result, &model)
 		return nil
 	})
 	return result, err

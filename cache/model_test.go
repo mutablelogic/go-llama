@@ -13,6 +13,7 @@ import (
 	"time"
 
 	// Packages
+	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -152,6 +153,89 @@ func Test_LoadModel_005(t *testing.T) {
 	assert.Equal("ggml-org/tiny-voca-GGUF/F32", model.Path)
 	if assert.Len(model.Files, 1) {
 		assert.Greater(model.Files[0].Size, int64(10_000_000))
+	}
+}
+
+func Test_LoadModel_006(t *testing.T) {
+	// A model already in the cache is returned, without a download
+	assert := assert.New(t)
+	var requests int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		http.ServeFile(w, r, testModel)
+	}))
+	t.Cleanup(srv.Close)
+	manager := newManager(t)
+
+	first, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.Equal(schema.ModelCached, first.Status)
+	second, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", func(string, int64, int64) error {
+		t.Error("unexpected progress")
+		return nil
+	})
+	if assert.NoError(err) {
+		assert.Equal(first, second)
+	}
+	assert.Equal(1, requests)
+}
+
+func Test_LoadModel_007(t *testing.T) {
+	// A file from another URL doesn't replace the file in the cache
+	assert := assert.New(t)
+	srv1, srv2, manager := server(t), server(t), newManager(t)
+	first, err := manager.LoadModel(context.Background(), srv1.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	_, err = manager.LoadModel(context.Background(), srv2.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	assert.ErrorIs(err, llama.ErrInvalidArgument)
+
+	// The model is still from the first URL
+	model, err := manager.GetModel(context.Background(), first.Path)
+	if assert.NoError(err) {
+		assert.Equal(first.Files, model.Files)
+	}
+}
+
+func Test_GetModel_001(t *testing.T) {
+	// A model in the cache, a common model, and neither
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+
+	// In the cache
+	model, err := manager.GetModel(context.Background(), loaded.Path)
+	if assert.NoError(err) {
+		assert.Equal(loaded, model)
+		assert.Equal(schema.ModelCached, model.Status)
+	}
+
+	// A common model
+	model, err = manager.GetModel(context.Background(), "ggerganov/whisper.cpp/ggml-tiny-q5_1")
+	if assert.NoError(err) {
+		assert.Equal(schema.ModelAvailable, model.Status)
+		assert.Equal("Whisper", model.Family)
+	}
+
+	// Neither
+	_, err = manager.GetModel(context.Background(), "org/repo/missing")
+	assert.ErrorIs(err, llama.ErrNotFound)
+}
+
+func Test_GetModel_002(t *testing.T) {
+	// A path which isn't a directory within the cache
+	manager := newManager(t)
+	for _, path := range []string{"", "/org/repo", "org/../repo", "org/.hidden", "org//repo", "org/repo/"} {
+		t.Run(path, func(t *testing.T) {
+			_, err := manager.GetModel(context.Background(), path)
+			assert.ErrorIs(t, err, llama.ErrInvalidArgument)
+		})
 	}
 }
 
