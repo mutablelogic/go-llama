@@ -4,40 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"testing"
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
-	test "github.com/mutablelogic/go-llama/cache/test"
-	httpclient "github.com/mutablelogic/go-llama/httpclient"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
-
-const modelURL = "https://example.com/org/repo/stories-Q8_0.gguf"
-
-// newClient returns a client of a server, whose exchanges are checked
-// against its OpenAPI specification, of a manager which downloads the test
-// model from any URL, and loads models with a fake engine for llama.cpp
-func newClient(t *testing.T) (*httpclient.Client, *test.Engine) {
-	t.Helper()
-	engine := &test.Engine{Kind: schema.EngineLlamaCpp}
-	manager := test.NewManager(t, test.WithServer(t, test.NewFileServer(t, test.Model)), cache.WithEngine(engine))
-	server := test.NewServer(t, manager)
-	client, err := httpclient.New(server.URL + test.Prefix)
-	require.NoError(t, err)
-	return client, engine
-}
-
-// status returns the HTTP status of an error
-func status(err error) int {
-	code, _ := llama.HTTPStatus(err)
-	return code
-}
 
 func Test_Model_001(t *testing.T) {
 	// A model is downloaded, got, listed, loaded with its progress,
@@ -134,44 +109,4 @@ func Test_Model_003(t *testing.T) {
 	assert.ErrorContains(err, "not/a/model", "an error event")
 	_, err = client.ListModels(ctx, schema.ModelListRequest{Status: "lost"})
 	assert.Equal(http.StatusBadRequest, status(err))
-}
-
-func Test_Voice_001(t *testing.T) {
-	// A voice is created, got, listed, updated and deleted
-	assert := assert.New(t)
-	ctx := context.Background()
-	client, _ := newClient(t)
-
-	clip, err := os.Open(test.Testdata("jfk.wav"))
-	require.NoError(t, err)
-	defer clip.Close()
-	voice, err := client.CreateVoice(ctx, "jfk", schema.VoiceMeta{Language: "en", Transcript: "ask not"}, clip)
-	require.NoError(t, err)
-	assert.Equal("jfk", voice.Name)
-	assert.Equal("en", voice.Language)
-	assert.Equal("ask not", voice.Transcript)
-	assert.Equal("wav", voice.Format)
-
-	got, err := client.GetVoice(ctx, "jfk")
-	require.NoError(t, err)
-	assert.Equal(voice, got)
-
-	list, err := client.ListVoices(ctx, schema.VoiceListRequest{Language: "en"})
-	require.NoError(t, err)
-	assert.Equal(uint64(1), list.Count)
-	list, err = client.ListVoices(ctx, schema.VoiceListRequest{Language: "fr"})
-	require.NoError(t, err)
-	assert.Zero(list.Count)
-
-	voice, err = client.UpdateVoice(ctx, "jfk", schema.VoiceMeta{Description: "a president"})
-	require.NoError(t, err)
-	assert.Equal("a president", voice.Description)
-	assert.Empty(voice.Language, "replaced")
-
-	_, err = client.DeleteVoice(ctx, "jfk")
-	require.NoError(t, err)
-	_, err = client.GetVoice(ctx, "jfk")
-	assert.Equal(http.StatusNotFound, status(err))
-	_, err = client.CreateVoice(ctx, "", schema.VoiceMeta{}, clip)
-	assert.ErrorIs(err, llama.ErrInvalidArgument)
 }
