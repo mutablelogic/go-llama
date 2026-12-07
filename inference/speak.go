@@ -46,6 +46,11 @@ func (*speakTask) Kind() string {
 	return llama.TaskSpeak
 }
 
+// Delete does nothing, as the task keeps nothing once it's finished
+func (*speakTask) Delete() error {
+	return nil
+}
+
 // Run speaks the text with the model, which it keeps loaded, and the voice
 // to clone, which it keeps, while it speaks. Returns ErrNotFound when
 // there's no model or voice, and ErrInvalidArgument when the model doesn't

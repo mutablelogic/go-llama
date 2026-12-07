@@ -15,6 +15,10 @@ type Task interface {
 
 	// Run runs the task, until it's done, or its context is cancelled
 	Run(ctx TaskContext) error
+
+	// Delete releases task resources, just before the
+	// task is removed
+	Delete() error
 }
 
 // TaskContext is a task's context, which is cancelled when the task is,
@@ -29,13 +33,4 @@ type TaskContext interface {
 	// Result sets what the task returned. It can be called more than once,
 	// such as with each segment of a transcription, and the last is kept.
 	Result(any)
-}
-
-// VoiceClip is a voice's clip, which a text to speech model clones, and
-// what's known of it
-type VoiceClip struct {
-	Name       string // Name of the voice
-	Path       string // WAV, MP3 or FLAC file
-	Transcript string // What's said in the clip, when it's known
-	Language   string // Language spoken in the clip, when it's known
 }

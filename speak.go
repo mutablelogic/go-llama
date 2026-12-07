@@ -25,6 +25,15 @@ type Speaker interface {
 // interleaved. An error stops the task.
 type AudioFn func(samples []float32, sampleRate, channels int) error
 
+// VoiceClip is a voice's clip, which a text to speech model clones, and
+// what's known of it
+type VoiceClip struct {
+	Name       string // Name of the voice
+	Path       string // WAV, MP3 or FLAC file
+	Transcript string // What's said in the clip, when it's known
+	Language   string // Language spoken in the clip, when it's known
+}
+
 // SpeakRequest is a request to speak text with a model, in a voice of the
 // model's, or a clone of a voice
 type SpeakRequest struct {

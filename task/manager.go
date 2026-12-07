@@ -5,6 +5,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -110,8 +111,9 @@ func (m *Manager) Add(ctx context.Context, task llama.Task) (_ *schema.Task, err
 // Do queues the task, waits for it to finish, and returns it, and its
 // error when it failed, or was cancelled, once it's removed. When the
 // context is done first, the task is cancelled, and removed once it
-// finishes, and the context's error is returned. It's Add's blocking
-// version, and the task runs in the pool, like any other.
+// finishes, and the context's error is returned. When the task's Delete
+// fails, it isn't removed, and that error is returned too. It's Add's
+// blocking version, and the task runs in the pool, like any other.
 func (m *Manager) Do(ctx context.Context, task llama.Task) (*schema.Task, error) {
 	added, err := m.Add(ctx, task)
 	if err != nil {
@@ -137,9 +139,11 @@ func (m *Manager) Do(ctx context.Context, task llama.Task) (*schema.Task, error)
 		return nil, ctx.Err()
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	status := e.snapshot()
-	m.remove(added.ID)
+	m.mu.Unlock()
+	if _, err := m.Remove(added.ID); err != nil && !errors.Is(err, llama.ErrNotFound) {
+		return status, errors.Join(e.err, err)
+	}
 	return status, e.err
 }
 
@@ -217,8 +221,9 @@ func (m *Manager) Wait(ctx context.Context, id uuid.UUID) (*schema.Task, error) 
 	return e.snapshot(), nil
 }
 
-// Remove removes the task, which has finished, and returns it. Returns
-// ErrNotFound, or ErrConflict when it hasn't finished.
+// Remove removes the task, which has finished, once its Delete releases
+// what it keeps, and returns it. Returns ErrNotFound, ErrConflict when it
+// hasn't finished, or Delete's error, when the task isn't removed.
 func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -227,6 +232,8 @@ func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 		return nil, err
 	} else if !e.status.State.Finished() {
 		return nil, llama.ErrConflict.Withf("task %v is %v", id, e.status.State)
+	} else if err := e.task.Delete(); err != nil {
+		return nil, err
 	}
 	m.remove(id)
 	return e.snapshot(), nil

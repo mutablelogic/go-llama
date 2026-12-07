@@ -52,8 +52,8 @@ func (s speaker) Speak(_ context.Context, _ llama.SpeakRequest, clip *llama.Voic
 	return llama.SpeakResult{SampleRate: 1000, Channels: 1, Samples: 200, Duration: 0.2}, nil
 }
 
-// newManager returns a manager with the engine, and a model of it, and a
-// task manager which runs until the test ends
+// newManager returns a running manager with the engine, and a model of
+// it, which runs until the test ends
 func newManager(t *testing.T, e *engine) (*inference.Manager, *task.Manager, string) {
 	t.Helper()
 	m, err := inference.New(test.NewManager(t, cache.WithEngine(e)))
@@ -62,26 +62,26 @@ func newManager(t *testing.T, e *engine) (*inference.Manager, *task.Manager, str
 	model, err := m.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	require.NoError(t, err)
 
-	tasks, err := task.New()
-	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
+	stopped := make(chan error)
 	go func() {
-		defer close(stopped)
-		tasks.Run(ctx, nil)
+		stopped <- m.Run(ctx, nil)
 	}()
 	t.Cleanup(func() {
 		cancel()
-		<-stopped
+		assert.NoError(t, <-stopped)
 	})
-	return m, tasks, model.Path
+	return m, m.Tasks(), model.Path
 }
 
 func Test_SpeakTask_001(t *testing.T) {
-	// A request needs a model and text, and a voice or clone, not both
+	// A manager needs a cache, and a request needs a model and text, and a
+	// voice or clone, not both
 	assert := assert.New(t)
 	_, err := inference.New(nil)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
+	_, err = inference.New(test.NewManager(t), inference.WithConcurrency(0))
+	assert.ErrorIs(err, llama.ErrInvalidArgument, "concurrency")
 	m, err := inference.New(test.NewManager(t))
 	require.NoError(t, err)
 	for _, req := range []llama.SpeakRequest{
