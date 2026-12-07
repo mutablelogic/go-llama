@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime"
 	"sync"
 	"testing"
+	"weak"
 
 	// Packages
 	task "github.com/mutablelogic/go-llama/task"
+	schema "github.com/mutablelogic/go-llama/task/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -56,4 +59,38 @@ func Test_Run_001(t *testing.T) {
 	assert.Contains(buf.String(), `"msg":"task done"`)
 	assert.Contains(buf.String(), `"msg":"task failed"`)
 	assert.Contains(buf.String(), `"error":"failed"`)
+}
+
+func Test_Run_002(t *testing.T) {
+	// A task which returns nil once the manager stops, which cancels it, is
+	// cancelled, rather than done
+	for range 20 {
+		m, stop := newManager(t)
+		added, err := m.Add(context.Background(), testTask{kind: "ignore", run: func(ctx task.Context) error {
+			<-ctx.Done()
+			return nil
+		}})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return states(t, m, added)[0] == schema.StateRunning }, timeout, tick)
+		require.NoError(t, stop())
+		assert.Equal(t, []schema.State{schema.StateCancelled}, states(t, m, added))
+	}
+}
+
+func Test_Run_003(t *testing.T) {
+	// A task which has run, and is removed, isn't kept by the manager
+	m, _ := newManager(t)
+	big := &testTask{kind: "big", run: func(task.Context) error { return nil }}
+	ref := weak.Make(big)
+	added, err := m.Add(context.Background(), big)
+	require.NoError(t, err)
+	big = nil
+	_, err = m.Wait(context.Background(), added.ID)
+	require.NoError(t, err)
+	_, err = m.Remove(added.ID)
+	require.NoError(t, err)
+	assert.Eventually(t, func() bool {
+		runtime.GC()
+		return ref.Value() == nil
+	}, timeout, tick)
 }

@@ -76,7 +76,10 @@ func (m *Manager) worker(logger *slog.Logger) {
 			m.mu.Unlock()
 			return
 		}
+		// The slot is cleared, so the queue's array doesn't keep the task
+		// once it's removed
 		e := m.queue[0]
+		m.queue[0] = nil
 		m.queue = m.queue[1:]
 		ctx, cancel := context.WithCancel(m.runCtx)
 		e.cancel = cancel
@@ -102,11 +105,11 @@ func (m *Manager) run(ctx context.Context, e *entry, logger *slog.Logger) {
 	err := m.runTask(ctx, e)
 	endSpan(err)
 
-	// A task which fails once the manager is stopping, which cancels its
-	// context, is cancelled
+	// A task which returns once the manager is stopping, which cancels its
+	// context, is cancelled, whether or not it returns an error
 	m.mu.Lock()
 	switch {
-	case e.cancelled, err != nil && m.runCtx.Err() != nil:
+	case e.cancelled, m.runCtx.Err() != nil:
 		m.finish(e, schema.StateCancelled, err)
 	case err != nil:
 		m.finish(e, schema.StateError, err)
