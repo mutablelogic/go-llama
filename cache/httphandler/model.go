@@ -69,28 +69,25 @@ func modelListHandlers(manager *cache.Manager, router *httprouter.Router, docume
 				httpresponse.Error(w, httpresponse.ErrBadRequest.Withf("%w", err))
 				return
 			}
-			accept, err := types.AcceptContentType(r)
+			stream, err := acceptsStream(r)
 			if err != nil {
 				httpresponse.Error(w, httpresponse.ErrBadRequest.With(err.Error()))
-				return
-			}
-			switch accept {
-			case types.ContentTypeTextStream:
+			} else if stream {
 				downloadModelStream(manager, w, r, req)
-			case "", types.ContentTypeJSON, types.ContentTypeAny:
-				if model, err := downloadModel(r, manager, req, nil); err != nil {
-					httpresponse.Error(w, llama.HTTPErr(err), req.String())
-				} else {
-					httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), model)
-				}
-			default:
-				httpresponse.Error(w, httpresponse.Err(http.StatusNotAcceptable).Withf("cannot respond with %q", accept))
+			} else if json, err := types.AcceptsContentType(r, types.ContentTypeJSON); err != nil {
+				httpresponse.Error(w, httpresponse.ErrBadRequest.With(err.Error()))
+			} else if !json {
+				httpresponse.Error(w, httpresponse.Err(http.StatusNotAcceptable).With("cannot respond with JSON or a stream of events"))
+			} else if model, err := downloadModel(r, manager, req, nil); err != nil {
+				httpresponse.Error(w, llama.HTTPErr(err), req.String())
+			} else {
+				httpresponse.JSON(w, http.StatusOK, httprequest.Indent(r), model)
 			}
 		}, func(op httprequest.PathOperation) {
 			op.Summary("Download Model")
 			op.Description(documentation.Section(3, "POST /model").Body)
 			op.RequestBody(jsonschema.MustFor[schema.ModelDownloadRequest]())
-			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Model](), "Downloaded model, or a stream of server-sent events when text/event-stream is accepted")
+			op.JSONResponse(http.StatusOK, jsonschema.MustFor[schema.Model](), "Downloaded model, or a stream of server-sent events when the Accept header names text/event-stream")
 			op.TextStreamResponse(http.StatusOK)
 			op.ErrorResponse(http.StatusBadRequest, "Invalid request, name or keep-alive, or a file in the cache from another URL")
 			op.ErrorResponse(http.StatusNotFound, "Not a common model, or the file isn't on its server")
@@ -159,6 +156,22 @@ func modelUnloadHandlers(manager *cache.Manager, router *httprouter.Router, docu
 			op.ErrorResponse(http.StatusNotFound, "Model not loaded")
 		})
 	})
+}
+
+// acceptsStream returns true when the request names text/event-stream in
+// its Accept headers, and accepts it, rather than accepting it as a
+// wildcard, such as */*, which JSON is the response to
+func acceptsStream(r *http.Request) (bool, error) {
+	named := false
+	for _, header := range r.Header.Values(types.ContentAcceptHeader) {
+		if strings.Contains(strings.ToLower(header), types.ContentTypeTextStream) {
+			named = true
+		}
+	}
+	if !named {
+		return false, nil
+	}
+	return types.AcceptsContentType(r, types.ContentTypeTextStream)
 }
 
 // downloadModel downloads the model in the request, and loads it when the

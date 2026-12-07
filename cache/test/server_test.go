@@ -1,6 +1,7 @@
 package test_test
 
 import (
+	"errors"
 	"net/http"
 	"testing"
 
@@ -67,6 +68,94 @@ func Test_Server_001(t *testing.T) {
 	// Reset, so the test doesn't fail when it ends
 	server.Reset()
 	assert.Empty(server.Exchanges())
+}
+
+// registerResponses registers the paths whose handlers write their
+// responses in ways the recorder must follow: changing a header once it's
+// sent, writing a second status, writing before a status, streaming, and a
+// POST whose body is optional
+func registerResponses(router *httprouter.Router) error {
+	return errors.Join(
+		router.Register("header", nil, func(path httprequest.PathItem) {
+			path.Get(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/plain")
+				w.WriteHeader(http.StatusOK)
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"name":"x"}`))
+			}, func(op httprequest.PathOperation) {
+				op.JSONResponse(http.StatusOK, jsonschema.MustFor[item](), "The item")
+			})
+		}),
+		router.Register("twice", nil, func(path httprequest.PathItem) {
+			path.Get(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				w.WriteHeader(http.StatusInternalServerError)
+				w.Write([]byte(`{"name":"x"}`))
+			}, func(op httprequest.PathOperation) {
+				op.JSONResponse(http.StatusCreated, jsonschema.MustFor[item](), "The item")
+			})
+		}),
+		router.Register("early", nil, func(path httprequest.PathItem) {
+			path.Get(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"name":"x"}`))
+				w.WriteHeader(http.StatusInternalServerError)
+			}, func(op httprequest.PathOperation) {
+				op.JSONResponse(http.StatusOK, jsonschema.MustFor[item](), "The item")
+			})
+		}),
+		router.Register("stream", nil, func(path httprequest.PathItem) {
+			path.Get(func(w http.ResponseWriter, r *http.Request) {
+				if _, ok := w.(http.Flusher); !ok {
+					httpresponse.Error(w, httpresponse.ErrInternalError.With("can't flush"))
+					return
+				}
+				httpresponse.JSON(w, http.StatusOK, 0, item{Name: "x"})
+			}, func(op httprequest.PathOperation) {
+				op.JSONResponse(http.StatusOK, jsonschema.MustFor[item](), "The item")
+			})
+		}),
+		router.Register("optional", nil, func(path httprequest.PathItem) {
+			path.Post(func(w http.ResponseWriter, r *http.Request) {
+				httpresponse.JSON(w, http.StatusOK, 0, item{Name: "x"})
+			}, func(op httprequest.PathOperation) {
+				op.RequestBody(jsonschema.MustFor[item]())
+				op.JSONResponse(http.StatusOK, jsonschema.MustFor[item](), "The item")
+			})
+		}),
+	)
+}
+
+func Test_Server_002(t *testing.T) {
+	// The status and headers recorded are those sent, the writer flushes,
+	// and an optional request body can be left out
+	assert := assert.New(t)
+	server := test.NewServerFunc(t, registerResponses)
+
+	// The header sent is text/plain, which isn't documented
+	status, _ := server.Do(t, http.MethodGet, "header", nil)
+	assert.Equal(http.StatusOK, status)
+	if errs := server.Verify(); assert.Len(errs, 1) {
+		assert.ErrorContains(errs[0], "text/plain")
+	}
+	server.Reset()
+
+	// The first status is sent, and a write before a status sends 200
+	for path, want := range map[string]int{"twice": http.StatusCreated, "early": http.StatusOK} {
+		status, _ := server.Do(t, http.MethodGet, path, nil)
+		assert.Equal(want, status, path)
+		if exchanges := server.Exchanges(); assert.NotEmpty(exchanges) {
+			assert.Equal(want, exchanges[len(exchanges)-1].Status, path)
+		}
+	}
+
+	// The writer flushes, and a POST without its optional body conforms
+	status, _ = server.Do(t, http.MethodGet, "stream", nil)
+	assert.Equal(http.StatusOK, status)
+	status, _ = server.Do(t, http.MethodPost, "optional", nil)
+	assert.Equal(http.StatusOK, status)
+	assert.Empty(server.Verify())
 }
 
 func Test_Manager_001(t *testing.T) {
