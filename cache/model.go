@@ -64,11 +64,14 @@ func (m *Manager) LoadModel(ctx context.Context, name string, fn ProgressFn) (_ 
 	}
 	defer unlock()
 
-	// The model's manifest, or a new one
+	// The model's manifest, or a new one when there's none, but not when
+	// it can't be read, as its files would be replaced
 	m.mu.RLock()
 	model, err := m.readManifest(dir)
 	m.mu.RUnlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	} else if err != nil {
 		model = &schema.Model{
 			Repo:      files[0].src.repo,
 			Variant:   files[0].src.variant,

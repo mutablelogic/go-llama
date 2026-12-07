@@ -195,8 +195,11 @@ func Test_LoadModel_005(t *testing.T) {
 	}
 	t.Log(model)
 	assert.Equal("ggml-org/tiny-voca-GGUF/tiny-voca-F32", model.Path)
-	if assert.Len(model.Files, 1) {
+	if assert.Len(model.Files, 2, "the model and its mmproj") {
+		assert.Equal(schema.FileModel, model.Files[0].Type)
 		assert.Greater(model.Files[0].Size, int64(10_000_000))
+		assert.Equal(schema.FileMMProj, model.Files[1].Type)
+		assert.Positive(model.Files[1].Size)
 	}
 }
 
@@ -445,6 +448,32 @@ func Test_LoadModel_015(t *testing.T) {
 		assert.Len(model.Files, 2)
 	}
 	assert.Equal(int32(1), requests.Load(), "only the second file")
+}
+
+func Test_LoadModel_016(t *testing.T) {
+	// A manifest which can't be read isn't replaced, and nothing is
+	// downloaded
+	assert := assert.New(t)
+	var requests atomic.Int32
+	manager := hfHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.ServeFile(w, r, testModel)
+	}))
+	dir := filepath.Join(manager.Path(), "example.com", "org", "repo", "stories-Q8_0")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".model.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := manager.LoadModel(context.Background(), "https://example.com/org/repo/stories-Q8_0.gguf", nil)
+	assert.ErrorIs(err, llama.ErrInvalidModel)
+	assert.Zero(requests.Load())
+	data, err := os.ReadFile(filepath.Join(dir, ".model.json"))
+	if assert.NoError(err) {
+		assert.Equal("{not json", string(data))
+	}
 }
 
 func Test_DeleteModel_006(t *testing.T) {
