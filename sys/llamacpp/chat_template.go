@@ -7,7 +7,6 @@ package llamacpp
 */
 import "C"
 import (
-	"errors"
 	"unsafe"
 )
 
@@ -102,7 +101,7 @@ func ApplyTemplateWithModel(model *Model, tmpl string, messages []ChatMessage, a
 	)
 
 	if requiredSize < 0 {
-		return "", errors.New("failed to apply chat template")
+		return "", ErrInternal.With("failed to apply chat template")
 	}
 
 	// Allocate buffer and apply template
@@ -118,7 +117,7 @@ func ApplyTemplateWithModel(model *Model, tmpl string, messages []ChatMessage, a
 	)
 
 	if result < 0 {
-		return "", errors.New("failed to apply chat template")
+		return "", ErrInternal.With("failed to apply chat template")
 	}
 
 	return string(buf[:result]), nil

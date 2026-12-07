@@ -4,11 +4,11 @@
 package parakeet
 
 import (
-	"errors"
 	"fmt"
 	"unsafe"
 
 	// Packages
+	llama "github.com/mutablelogic/go-llama"
 	ggml "github.com/mutablelogic/go-llama/sys/ggml"
 )
 
@@ -47,9 +47,11 @@ const (
 	SampleRate = C.PARAKEET_SAMPLE_RATE
 )
 
+// The errors are llama.Err, so errors.Is matches either, and llama.HTTPErr
+// translates them
 var (
-	ErrBadParameter        = errors.New("invalid parameter")
-	ErrTranscriptionFailed = errors.New("parakeet_full failed")
+	ErrBadParameter        = llama.ErrInvalidArgument
+	ErrTranscriptionFailed = llama.ErrInternal.With("parakeet_full failed")
 )
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -9,7 +9,6 @@ import "C"
 
 import (
 	"context"
-	"errors"
 	"math"
 	"os"
 	"runtime"
@@ -85,7 +84,7 @@ type speakCallback struct {
 // GLOBALS
 
 var (
-	ErrNoSpeech = errors.New("the model does not generate audio")
+	ErrNoSpeech = ErrInvalidArgument.With("the model does not generate audio")
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -216,7 +215,8 @@ func (s *Speech) SpeakerFromAudio(data []byte) (*Voice, error) {
 	}
 	handle := C.llama_go_speech_voice_from_buf(s.handle, (*C.uchar)(unsafe.Pointer(&data[0])), C.size_t(len(data)))
 	if handle == nil {
-		return nil, getLastError()
+		// The audio can't be decoded, or isn't audio
+		return nil, lastError(ErrInvalidArgument)
 	}
 	return &Voice{handle: handle}, nil
 }

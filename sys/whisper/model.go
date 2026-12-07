@@ -2,10 +2,13 @@ package whisper
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+
+	// Packages
+	llama "github.com/mutablelogic/go-llama"
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -82,7 +85,7 @@ func (c *client) Get(ctx context.Context, w io.Writer, path string, opt ...Opt) 
 	// Construct a URL
 	url := resolveUrl(o.remote, path)
 	if url == nil {
-		return 0, fmt.Errorf("invalid path: %s", path)
+		return 0, llama.ErrInvalidArgument.Withf("invalid path: %s", path)
 	}
 
 	// Make a request
@@ -100,7 +103,7 @@ func (c *client) Get(ctx context.Context, w io.Writer, path string, opt ...Opt) 
 
 	// Unexpected status code
 	if response.StatusCode != http.StatusOK {
-		return 0, &HTTPError{response.StatusCode, response.Status}
+		return 0, httpresponse.Err(response.StatusCode).With(response.Status)
 	}
 
 	// Set response header
@@ -136,7 +139,7 @@ func WithRemote(remote string) Opt {
 		if remote == "" {
 			o.remote = nil
 		} else if u, err := url.Parse(remote); err != nil {
-			return fmt.Errorf("invalid remote URL: %w", err)
+			return llama.ErrInvalidArgument.Withf("invalid remote URL: %w", err)
 		} else {
 			o.remote = u
 		}
