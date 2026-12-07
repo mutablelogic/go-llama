@@ -159,10 +159,11 @@ func Test_ListModels_001(t *testing.T) {
 	// An empty cache lists the common models, as available, sorted by path
 	assert := assert.New(t)
 	manager := newManager(t)
-	models, err := manager.ListModels(context.Background())
+	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
+	models := list.Body
 	assert.NotEmpty(models)
 	for i, model := range models {
 		assert.Equal(schema.ModelAvailable, model.Status, model.Path)
@@ -180,10 +181,11 @@ func Test_ListModels_002(t *testing.T) {
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	models, err := manager.ListModels(context.Background())
+	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
+	models := list.Body
 	var found *schema.Model
 	for _, model := range models {
 		if model.Path == loaded.Path {
@@ -221,10 +223,11 @@ func Test_ListModels_003(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	models, err := manager.ListModels(context.Background())
+	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{})
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
+	models := list.Body
 	var found []*schema.Model
 	for _, model := range models {
 		if model.Path == want.Path {
@@ -238,6 +241,52 @@ func Test_ListModels_003(t *testing.T) {
 		assert.Equal(want.Capabilities, found[0].Capabilities)
 		assert.Equal(int64(1), found[0].Files[0].Size)
 	}
+}
+
+func Test_ListModels_004(t *testing.T) {
+	// Models are filtered, and paged after filtering
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	if _, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil); err != nil {
+		t.Fatal(err)
+	}
+	list := func(req schema.ModelListRequest) *schema.ModelList {
+		t.Helper()
+		resp, err := manager.ListModels(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// By status
+	cached := list(schema.ModelListRequest{Status: schema.ModelCached})
+	if assert.Len(cached.Body, 1) {
+		assert.Equal(uint64(1), cached.Count)
+		assert.Equal("stories-Q8_0.gguf", cached.Body[0].Files[0].Name)
+	}
+
+	// By family, ignoring case, and capability and repository
+	whisper := list(schema.ModelListRequest{Family: "whisper"})
+	assert.Len(whisper.Body, 5)
+	for _, model := range whisper.Body {
+		assert.Equal("Whisper", model.Family)
+	}
+	assert.Equal(whisper.Count, list(schema.ModelListRequest{Family: "whisper", Capability: "transcribe"}).Count)
+	assert.Equal(whisper.Count-1, list(schema.ModelListRequest{Capability: "translate"}).Count, "large-v3-turbo doesn't translate")
+	assert.Equal(whisper.Count, list(schema.ModelListRequest{Repo: "ggerganov/whisper.cpp"}).Count)
+	assert.Zero(list(schema.ModelListRequest{Family: "whisper", Status: schema.ModelCached}).Count)
+
+	// Paged
+	limit := uint64(2)
+	page := list(schema.ModelListRequest{Family: "whisper", OffsetLimit: schema.OffsetLimit{Offset: 1, Limit: &limit}})
+	assert.Equal(uint64(5), page.Count)
+	assert.Equal(whisper.Body[1:3], page.Body)
+	page = list(schema.ModelListRequest{Family: "whisper", OffsetLimit: schema.OffsetLimit{Offset: 4, Limit: &limit}})
+	assert.Equal(whisper.Body[4:], page.Body)
+	page = list(schema.ModelListRequest{Family: "whisper", OffsetLimit: schema.OffsetLimit{Offset: 10}})
+	assert.Empty(page.Body)
+	assert.Equal(uint64(5), page.Count)
 }
 
 func commonModels(t *testing.T) []*schema.Model {

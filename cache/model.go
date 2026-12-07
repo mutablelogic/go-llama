@@ -72,10 +72,13 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 }
 
 // ListModels returns the models in the cache, and the common models which
-// aren't, sorted by path. A cached model which is also a common model gets
-// its family, description and capabilities from the common model.
-func (m *Manager) ListModels(ctx context.Context) (_ []*schema.Model, err error) {
-	_, endSpan := otel.StartSpan(m.tracer, ctx, "cache.ListModels")
+// aren't, sorted by path, which match the request's filters, from its offset
+// and at most its limit of them. A cached model which is also a common model
+// gets its family, description and capabilities from the common model.
+func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (_ *schema.ModelList, err error) {
+	_, endSpan := otel.StartSpan(m.tracer, ctx, "cache.ListModels",
+		attribute.String("arg.req", req.String()),
+	)
 	defer func() { endSpan(err) }()
 
 	// The common models
@@ -89,7 +92,7 @@ func (m *Manager) ListModels(ctx context.Context) (_ []*schema.Model, err error)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]*schema.Model, 0, len(cached)+len(common))
+	models := make([]*schema.Model, 0, len(cached)+len(common))
 	for _, model := range cached {
 		model.Status = schema.ModelCached
 		if c, exists := common[model.Path]; exists {
@@ -104,25 +107,54 @@ func (m *Manager) ListModels(ctx context.Context) (_ []*schema.Model, err error)
 			}
 			delete(common, model.Path)
 		}
-		result = append(result, model)
+		models = append(models, model)
 	}
 
 	// The common models which aren't cached
 	for _, model := range common {
-		result = append(result, model)
+		models = append(models, model)
 	}
 
-	// Sort by path
-	slices.SortFunc(result, func(a, b *schema.Model) int {
+	// Filter, and sort by path
+	models = slices.DeleteFunc(models, func(model *schema.Model) bool {
+		return !matchModel(model, req)
+	})
+	slices.SortFunc(models, func(a, b *schema.Model) int {
 		return strings.Compare(a.Path, b.Path)
 	})
 
+	// Return the models from the offset, up to the limit
+	response := &schema.ModelList{ModelListRequest: req, Count: uint64(len(models))}
+	start := min(req.Offset, response.Count)
+	end := response.Count
+	if req.Limit != nil && *req.Limit < end-start {
+		end = start + *req.Limit
+	}
+	response.Body = models[start:end]
+
 	// Return success
-	return result, nil
+	return response, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// matchModel returns true when the model matches every filter of the request
+func matchModel(model *schema.Model, req schema.ModelListRequest) bool {
+	if req.Status != "" && model.Status != req.Status {
+		return false
+	}
+	if req.Family != "" && !strings.EqualFold(model.Family, req.Family) {
+		return false
+	}
+	if req.Capability != "" && !slices.Contains(model.Capabilities, req.Capability) {
+		return false
+	}
+	if req.Repo != "" && model.Repo != req.Repo {
+		return false
+	}
+	return true
+}
 
 // readManifests returns the models in the cache, from their manifests. The
 // path of each is its directory, relative to the cache's directory.
