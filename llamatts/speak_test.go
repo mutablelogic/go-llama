@@ -25,41 +25,15 @@ type testModel struct {
 var (
 	tinyVoca = testModel{"https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/", "ggml-org/tiny-voca-GGUF/tiny-voca-F32", "tiny-voca-F32.gguf", "mmproj-tiny-voca-F32.gguf"}
 	soprano  = testModel{"https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/", "ggml-org/Soprano-1.1-80M-GGUF/Soprano-1.1-80M-Q8_0", "Soprano-1.1-80M-Q8_0.gguf", "mmproj-Soprano-1.1-80M-F16.gguf"}
+
+	// jfk is a voice to clone
+	jfk = &llama.VoiceClip{Name: "jfk", Path: "../testdata/jfk.wav", Transcript: "ask not what your country can do for you"}
 )
 
-// taskContext runs a task with the model, which it loads with the engine,
-// and the voice, which is a test clip, and keeps its progress and result
-type taskContext struct {
-	context.Context
-	engine   *llamatts.Engine
-	model    *schema.Model
-	dir      string
-	progress uint64
-	result   any
-}
-
-func (c *taskContext) Progress(current, _ uint64) { c.progress = current }
-func (c *taskContext) Result(result any)          { c.result = result }
-
-func (c *taskContext) WithModel(path string, fn func(llama.Instance) error) error {
-	if path != c.model.Path {
-		return llama.ErrNotFound.With(path)
-	}
-	instance, err := c.engine.Load(c, c.model, c.dir)
-	if err != nil {
-		return err
-	}
-	defer instance.Close()
-	return fn(instance)
-}
-
-func (c *taskContext) WithVoice(name string, fn func(llama.VoiceClip) error) error {
-	return fn(llama.VoiceClip{Name: name, Path: "../testdata/jfk.wav", Transcript: "ask not what your country can do for you"})
-}
-
-// newContext returns a task context with the model, which is downloaded
-// once to the user's cache directory, or skips the test with -short
-func newContext(t *testing.T, m testModel) *taskContext {
+// load returns the model, loaded with the engine, which is downloaded once
+// to the user's cache directory, and closed when the test ends, or skips
+// the test with -short
+func load(t *testing.T, m testModel) *llamatts.Model {
 	t.Helper()
 	engine, err := llamatts.New()
 	require.NoError(t, err)
@@ -71,92 +45,86 @@ func newContext(t *testing.T, m testModel) *taskContext {
 	for _, file := range model.Files {
 		dir = filepath.Dir(cachedModel(t, m.repo, file.Name))
 	}
-	return &taskContext{Context: context.Background(), engine: engine, model: model, dir: dir}
+	instance, err := engine.Load(context.Background(), model, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { instance.Close() })
+	speaker, ok := instance.(*llamatts.Model)
+	require.True(t, ok)
+	return speaker
 }
 
-func Test_SpeakTask_001(t *testing.T) {
-	// A request needs a model and text, and a voice or clone, not both
-	assert := assert.New(t)
-	engine, err := llamatts.New()
-	require.NoError(t, err)
-	for _, req := range []llama.SpeakRequest{
-		{Text: "hello"},
-		{Model: "org/repo/model", Text: " "},
-		{Model: "org/repo/model", Text: "hello", Speed: -1},
-		{Model: "org/repo/model", Text: "hello", Voice: "a", Clone: "b"},
-	} {
-		_, err := engine.SpeakTask(req, nil)
-		assert.ErrorIs(err, llama.ErrInvalidArgument, req)
-	}
-	task, err := engine.SpeakTask(llama.SpeakRequest{Model: "org/repo/model", Text: "hello"}, nil)
-	require.NoError(t, err)
-	assert.Equal(llama.TaskSpeak, task.Kind())
-}
-
-func Test_SpeakTask_002(t *testing.T) {
+func Test_Speak_001(t *testing.T) {
 	// The text is spoken, with the audio as it's made, and the result
 	assert := assert.New(t)
-	ctx := newContext(t, tinyVoca)
-	var samples int
-	var rate int
-	task, err := ctx.engine.SpeakTask(llama.SpeakRequest{Model: ctx.model.Path, Text: "Hello, world"}, func(pcm []float32, sampleRate, channels int) error {
+	model := load(t, tinyVoca)
+	var samples, rate int
+	result, err := model.Speak(context.Background(), llama.SpeakRequest{Model: tinyVoca.path, Text: "Hello, world"}, nil, func(pcm []float32, sampleRate, channels int) error {
 		samples += len(pcm) / channels
 		rate = sampleRate
 		return nil
 	})
 	require.NoError(t, err)
-	require.NoError(t, task.Run(ctx))
-
-	result, ok := ctx.result.(llama.SpeakResult)
-	require.True(t, ok, ctx.result)
 	assert.Greater(result.SampleRate, 0)
 	assert.Equal(rate, result.SampleRate)
 	assert.Equal(uint64(samples), result.Samples)
-	assert.Equal(result.Samples, ctx.progress)
 	assert.Greater(result.Duration, 0.2)
 	t.Log(result)
 }
 
-func Test_SpeakTask_003(t *testing.T) {
-	// A model which doesn't clone voices refuses a clone, a voice which
+func Test_Speak_002(t *testing.T) {
+	// A model which doesn't clone voices refuses a clone, and a voice which
 	// isn't the model's goes to its template, when it has one, or is
-	// refused, and a model which isn't a text to speech model isn't used
+	// refused
 	assert := assert.New(t)
-	ctx := newContext(t, tinyVoca)
-	run := func(ctx *taskContext, req llama.SpeakRequest) error {
-		req.Model, req.Text = ctx.model.Path, "Hello"
-		task, err := ctx.engine.SpeakTask(req, nil)
-		require.NoError(t, err)
-		return task.Run(ctx)
+	speak := func(model *llamatts.Model, req llama.SpeakRequest, clip *llama.VoiceClip) error {
+		req.Text = "Hello"
+		_, err := model.Speak(context.Background(), req, clip, nil)
+		return err
 	}
-	assert.ErrorIs(run(ctx, llama.SpeakRequest{Clone: "jfk"}), llama.ErrInvalidArgument)
-	assert.NoError(run(ctx, llama.SpeakRequest{Voice: "F2"}), "predefined")
-	assert.NoError(run(ctx, llama.SpeakRequest{Voice: "nobody"}), "to the template")
-	assert.ErrorIs(run(newContext(t, soprano), llama.SpeakRequest{Voice: "nobody"}), llama.ErrInvalidArgument, "no template")
-
-	task, err := ctx.engine.SpeakTask(llama.SpeakRequest{Model: "org/repo/other", Text: "Hello"}, nil)
-	require.NoError(t, err)
-	assert.ErrorIs(task.Run(ctx), llama.ErrNotFound)
+	model := load(t, tinyVoca)
+	assert.ErrorIs(speak(model, llama.SpeakRequest{}, jfk), llama.ErrInvalidArgument)
+	assert.NoError(speak(model, llama.SpeakRequest{Voice: "F2"}, nil), "predefined")
+	assert.NoError(speak(model, llama.SpeakRequest{Voice: "nobody"}, nil), "to the template")
+	assert.ErrorIs(speak(load(t, soprano), llama.SpeakRequest{Voice: "nobody"}, nil), llama.ErrInvalidArgument, "no template")
 }
 
-func Test_SpeakTask_004(t *testing.T) {
-	// The audio function's error stops the task, and a cancelled context
-	// stops it
+func Test_Speak_003(t *testing.T) {
+	// The audio function's error stops it, and a cancelled context stops it
 	assert := assert.New(t)
-	ctx := newContext(t, tinyVoca)
+	model := load(t, tinyVoca)
 	errStop := llama.ErrConflict.With("stop")
-	task, err := ctx.engine.SpeakTask(llama.SpeakRequest{Model: ctx.model.Path, Text: "Hello, world"}, func([]float32, int, int) error {
+	req := llama.SpeakRequest{Model: tinyVoca.path, Text: "Hello, world"}
+	_, err := model.Speak(context.Background(), req, nil, func([]float32, int, int) error {
 		return errStop
 	})
-	require.NoError(t, err)
-	assert.ErrorIs(task.Run(ctx), llama.ErrConflict)
+	assert.ErrorIs(err, llama.ErrConflict)
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	ctx.Context = cancelled
-	task, err = ctx.engine.SpeakTask(llama.SpeakRequest{Model: ctx.model.Path, Text: "Hello, world"}, nil)
-	require.NoError(t, err)
-	assert.Error(task.Run(ctx))
+	_, err = model.Speak(cancelled, req, nil, nil)
+	assert.Error(err)
+}
+
+func Test_Speak_004(t *testing.T) {
+	// The same seed speaks the same audio, of a model which samples its
+	// backbone, whose sampler is seeded from the time, in seconds, when it
+	// isn't seeded
+	assert := assert.New(t)
+	model := load(t, soprano)
+	speak := func(seed uint32) []float32 {
+		var samples []float32
+		_, err := model.Speak(context.Background(), llama.SpeakRequest{Model: soprano.path, Text: "Hello, world", Seed: &seed}, nil, func(pcm []float32, _, _ int) error {
+			samples = append(samples, pcm...)
+			return nil
+		})
+		require.NoError(t, err)
+		return samples
+	}
+	for _, seed := range []uint32{0, 42} {
+		first := speak(seed)
+		time.Sleep(1100 * time.Millisecond)
+		assert.Equal(first, speak(seed), "seed %d", seed)
+	}
 }
 
 // cachedModel downloads a model once to the user cache directory, as
@@ -196,27 +164,4 @@ func cachedModel(t *testing.T, repo, name string) string {
 	require.NoError(t, w.Close())
 	require.NoError(t, os.Rename(w.Name(), path))
 	return path
-}
-
-func Test_SpeakTask_005(t *testing.T) {
-	// The same seed speaks the same audio, of a model which samples its
-	// backbone, whose sampler is seeded from the time, in seconds, when it
-	// isn't seeded
-	assert := assert.New(t)
-	ctx := newContext(t, soprano)
-	speak := func(seed uint32) []float32 {
-		var samples []float32
-		task, err := ctx.engine.SpeakTask(llama.SpeakRequest{Model: ctx.model.Path, Text: "Hello, world", Seed: &seed}, func(pcm []float32, _, _ int) error {
-			samples = append(samples, pcm...)
-			return nil
-		})
-		require.NoError(t, err)
-		require.NoError(t, task.Run(ctx))
-		return samples
-	}
-	for _, seed := range []uint32{0, 42} {
-		first := speak(seed)
-		time.Sleep(1100 * time.Millisecond)
-		assert.Equal(first, speak(seed), "seed %d", seed)
-	}
 }

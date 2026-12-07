@@ -8,22 +8,10 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	task "github.com/mutablelogic/go-llama/task"
 	schema "github.com/mutablelogic/go-llama/task/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
-
-// resources are a model and voice for the tests
-type resources struct{}
-
-func (resources) WithModel(_ context.Context, path string, fn func(llama.Instance) error) error {
-	return fn(nil)
-}
-
-func (resources) WithVoice(_ context.Context, name string, fn func(llama.VoiceClip) error) error {
-	return fn(llama.VoiceClip{Name: name, Path: name + ".wav"})
-}
 
 func Test_Do_001(t *testing.T) {
 	// A task is done, and returned, with its result, and is then removed
@@ -104,26 +92,4 @@ func Test_Do_004(t *testing.T) {
 	case <-time.After(timeout):
 		t.Fatal("Do didn't return")
 	}
-}
-
-func Test_Resources_001(t *testing.T) {
-	// A task uses the manager's resources, and none without them
-	assert := assert.New(t)
-	m, _ := newManager(t, task.WithResources(resources{}))
-	done, err := m.Do(context.Background(), testTask{kind: "voice", run: func(ctx llama.TaskContext) error {
-		return ctx.WithModel("org/repo/model", func(llama.Instance) error {
-			return ctx.WithVoice("david", func(clip llama.VoiceClip) error {
-				ctx.Result(clip.Path)
-				return nil
-			})
-		})
-	}})
-	require.NoError(t, err)
-	assert.Equal("david.wav", done.Result)
-
-	m, _ = newManager(t)
-	_, err = m.Do(context.Background(), testTask{kind: "model", run: func(ctx llama.TaskContext) error {
-		return ctx.WithModel("org/repo/model", func(llama.Instance) error { return nil })
-	}})
-	assert.ErrorIs(err, llama.ErrNotImplemented)
 }

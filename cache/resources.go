@@ -19,8 +19,6 @@ import (
 // while it isn't used
 const DefaultKeepAlive = 5 * time.Minute
 
-var _ llama.Resources = (*Manager)(nil)
-
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 

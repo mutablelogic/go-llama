@@ -36,21 +36,3 @@ func (c *taskContext) Result(result any) {
 		status.Result = result
 	})
 }
-
-// WithModel calls the function with the model, from the manager's
-// resources. Returns ErrNotImplemented when it has none.
-func (c *taskContext) WithModel(path string, fn func(llama.Instance) error) error {
-	if c.manager.resources == nil {
-		return llama.ErrNotImplemented.With("the task manager has no models")
-	}
-	return c.manager.resources.WithModel(c, path, fn)
-}
-
-// WithVoice calls the function with the voice's clip, from the manager's
-// resources. Returns ErrNotImplemented when it has none.
-func (c *taskContext) WithVoice(name string, fn func(llama.VoiceClip) error) error {
-	if c.manager.resources == nil {
-		return llama.ErrNotImplemented.With("the task manager has no voices")
-	}
-	return c.manager.resources.WithVoice(c, name, fn)
-}

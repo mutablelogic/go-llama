@@ -1,6 +1,8 @@
 package llama
 
 import (
+	"context"
+
 	// Packages
 	types "github.com/mutablelogic/go-server/pkg/types"
 )
@@ -8,14 +10,15 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Speaker is an engine which speaks text, such as llama.cpp's text to
-// speech engine
+// Speaker is a loaded model which speaks text, such as llama.cpp's text to
+// speech models
 type Speaker interface {
-	// SpeakTask returns a task which speaks the request's text with its
-	// model, and clones its voice, calling the function with the audio as
-	// it's made, and whose result is a SpeakResult. Returns
-	// ErrInvalidArgument when the request isn't valid.
-	SpeakTask(req SpeakRequest, fn AudioFn) (Task, error)
+	// Speak speaks the request's text, in a voice of the model's, or a
+	// clone of the clip's when it isn't nil, calling the function, when it
+	// isn't nil, with the audio as it's made, until it's done, or the
+	// context is cancelled. Returns ErrInvalidArgument when the model
+	// hasn't the voice, or doesn't clone voices.
+	Speak(ctx context.Context, req SpeakRequest, clip *VoiceClip, fn AudioFn) (SpeakResult, error)
 }
 
 // AudioFn is called with audio as it's made: float32 PCM, its channels
@@ -34,7 +37,7 @@ type SpeakRequest struct {
 	Seed     *uint32 `json:"seed,omitempty" help:"Seed of the audio's sampling, or a random one" optional:""`
 }
 
-// SpeakResult is what a speak task returned
+// SpeakResult is what speaking returned
 type SpeakResult struct {
 	SampleRate int     `json:"sample_rate" help:"Sample rate of the audio, in Hz" example:"24000"`
 	Channels   int     `json:"channels" help:"Channels of the audio, which are interleaved" example:"1"`
