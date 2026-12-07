@@ -26,11 +26,14 @@ import (
 
 // Engine is a fake engine, which counts its loads and unloads, and fails to
 // load when Err is set, and to unload when CloseErr is set. It loads a model
-// whose model file is in its directory.
+// whose model file is in its directory. When Wait isn't nil, a load sends
+// on Loading, when it isn't nil, then waits for Wait to be closed.
 type Engine struct {
 	Kind     schema.Engine
 	Err      error
 	CloseErr error
+	Loading  chan struct{}
+	Wait     chan struct{}
 
 	loads, unloads atomic.Int32
 }
@@ -117,6 +120,12 @@ func (e *Engine) Name() schema.Engine {
 
 // Load loads the model, when its model file is in the directory
 func (e *Engine) Load(_ context.Context, model *schema.Model, dir string) (llama.Instance, error) {
+	if e.Wait != nil {
+		if e.Loading != nil {
+			e.Loading <- struct{}{}
+		}
+		<-e.Wait
+	}
 	if e.Err != nil {
 		return nil, e.Err
 	}
