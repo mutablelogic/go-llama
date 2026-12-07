@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"time"
 
 	// Packages
 	kong "github.com/alecthomas/kong"
+	client "github.com/mutablelogic/go-client"
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	cmd "github.com/mutablelogic/go-llama/cache/cmd"
@@ -31,8 +33,11 @@ func (c command) WithContext(ctx context.Context) server.Cmd {
 	c.ctx = ctx
 	return c
 }
-func (c command) Logger() *slog.Logger      { return slog.New(slog.DiscardHandler) }
-func (c command) Tracer() trace.Tracer      { return nil }
+func (c command) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+func (c command) Tracer() trace.Tracer { return nil }
+func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
+	return "http://localhost/api", []client.ClientOpt{client.OptTimeout(time.Second)}, nil
+}
 
 // parse returns the flags, embedded with the prefix "cache.", from the
 // arguments
@@ -94,8 +99,8 @@ func Test_Flags_001(t *testing.T) {
 }
 
 func Test_WithCache_001(t *testing.T) {
-	// The cache runs while the function does, with the options, and is
-	// closed when it returns, with the function's error
+	// The cache runs while the function does, with the command's client
+	// options, and is closed when it returns, with the function's error
 	assert := assert.New(t)
 	flags := cmd.Flags{Path: t.TempDir(), Whisper: true}
 	var runner servercmd.RunServer
@@ -106,7 +111,7 @@ func Test_WithCache_001(t *testing.T) {
 		assert.NoError(ctx.Context().Err())
 		assert.Eventually(m.Running, testTimeout, testTick)
 		return errFn
-	}, cache.WithClientOpts())
+	})
 	assert.ErrorIs(err, errFn)
 	if assert.NotNil(manager) {
 		assert.False(manager.Running())

@@ -37,18 +37,23 @@ type Flags struct {
 // PUBLIC METHODS
 
 // WithCache creates the engines which are on, and the cache, with the
-// command's tracer, and the options, registers the cache's HTTP API with the
+// command's tracer, and its client options for the cache's downloads, such
+// as logging them when it's debugging, registers the cache's HTTP API with the
 // server, when it isn't nil, and calls the function with the cache, and the
 // command, whose context is cancelled when the cache stops running with an
 // error. The cache runs, pruning itself and unloading idle models, until the
 // function returns, and is then closed, which unloads its models.
-func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *cache.Manager) error, opts ...cache.Opt) (result error) {
+func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *cache.Manager) error) (result error) {
 	// The engines, and the cache
 	engines, err := flags.engines(ctx)
 	if err != nil {
 		return err
 	}
-	opts = append([]cache.Opt{cache.WithTracer(ctx.Tracer())}, opts...)
+	_, clientOpts, err := ctx.ClientEndpoint()
+	if err != nil {
+		return err
+	}
+	opts := []cache.Opt{cache.WithTracer(ctx.Tracer()), cache.WithClientOpts(clientOpts...)}
 	for _, engine := range engines {
 		opts = append(opts, cache.WithEngine(engine))
 	}
