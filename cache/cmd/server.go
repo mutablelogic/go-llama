@@ -17,6 +17,7 @@ import (
 	server "github.com/mutablelogic/go-server"
 	cmd "github.com/mutablelogic/go-server/pkg/cmd"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+	errgroup "golang.org/x/sync/errgroup"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -37,10 +38,11 @@ type Flags struct {
 
 // WithCache creates the engines which are on, and the cache, with the
 // command's tracer, and the options, registers the cache's HTTP API with the
-// server, when it isn't nil, and calls the function with the cache. The
-// cache runs, pruning itself and unloading idle models, until the function
-// returns, and is then closed, which unloads its models.
-func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(*cache.Manager) error, opts ...cache.Opt) (result error) {
+// server, when it isn't nil, and calls the function with the cache, and the
+// command, whose context is cancelled when the cache stops running with an
+// error. The cache runs, pruning itself and unloading idle models, until the
+// function returns, and is then closed, which unloads its models.
+func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *cache.Manager) error, opts ...cache.Opt) (result error) {
 	// The engines, and the cache
 	engines, err := flags.engines(ctx)
 	if err != nil {
@@ -66,15 +68,18 @@ func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(*ca
 		})
 	}
 
-	// Run the cache until the function returns
-	runCtx, cancel := context.WithCancel(ctx.Context())
-	done := make(chan error, 1)
-	go func() {
-		done <- manager.Run(runCtx, ctx.Logger())
-	}()
-	err = fn(manager)
-	cancel()
-	return errors.Join(err, <-done)
+	// Run the cache, and the function, until the function returns, or the
+	// cache stops with an error, which cancels the function's context
+	group, errctx := errgroup.WithContext(ctx.Context())
+	runCtx, cancel := context.WithCancel(errctx)
+	group.Go(func() error {
+		return manager.Run(runCtx, ctx.Logger())
+	})
+	group.Go(func() error {
+		defer cancel()
+		return fn(ctx.WithContext(errctx), manager)
+	})
+	return group.Wait()
 }
 
 ///////////////////////////////////////////////////////////////////////////////

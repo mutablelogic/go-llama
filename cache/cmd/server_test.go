@@ -27,6 +27,10 @@ type command struct {
 }
 
 func (c command) Context() context.Context { return c.ctx }
+func (c command) WithContext(ctx context.Context) server.Cmd {
+	c.ctx = ctx
+	return c
+}
 func (c command) Logger() *slog.Logger      { return slog.New(slog.DiscardHandler) }
 func (c command) Tracer() trace.Tracer      { return nil }
 
@@ -97,8 +101,9 @@ func Test_WithCache_001(t *testing.T) {
 	var runner servercmd.RunServer
 	var manager *cache.Manager
 	errFn := errors.New("done")
-	err := flags.WithCache(command{ctx: context.Background()}, &runner, func(m *cache.Manager) error {
+	err := flags.WithCache(command{ctx: context.Background()}, &runner, func(ctx server.Cmd, m *cache.Manager) error {
 		manager = m
+		assert.NoError(ctx.Context().Err())
 		assert.Eventually(m.Running, testTimeout, testTick)
 		return errFn
 	}, cache.WithClientOpts())
@@ -114,7 +119,7 @@ func Test_WithCache_002(t *testing.T) {
 	// A directory which isn't one isn't a cache
 	flags := cmd.Flags{Path: t.TempDir() + "/missing"}
 	called := false
-	err := flags.WithCache(command{ctx: context.Background()}, nil, func(*cache.Manager) error {
+	err := flags.WithCache(command{ctx: context.Background()}, nil, func(server.Cmd, *cache.Manager) error {
 		called = true
 		return nil
 	})
@@ -126,3 +131,18 @@ const (
 	testTimeout = 5e9 // 5s
 	testTick    = 1e7 // 10ms
 )
+
+func Test_WithCache_003(t *testing.T) {
+	// The function's context is cancelled with the command's, and the
+	// cache stops, without an error, when the function returns
+	assert := assert.New(t)
+	flags := cmd.Flags{Path: t.TempDir()}
+	parent, cancel := context.WithCancel(context.Background())
+	err := flags.WithCache(command{ctx: parent}, nil, func(ctx server.Cmd, m *cache.Manager) error {
+		assert.Eventually(m.Running, testTimeout, testTick)
+		cancel()
+		<-ctx.Context().Done()
+		return nil
+	})
+	assert.NoError(err)
+}
