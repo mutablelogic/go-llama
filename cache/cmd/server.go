@@ -1,0 +1,108 @@
+// Package cmd has the cache's flags, which create the cache, its engines,
+// and its HTTP API, for a server
+package cmd
+
+import (
+	"context"
+	"errors"
+
+	// Packages
+	llama "github.com/mutablelogic/go-llama"
+	cache "github.com/mutablelogic/go-llama/cache"
+	httphandler "github.com/mutablelogic/go-llama/cache/httphandler"
+	llamacpp "github.com/mutablelogic/go-llama/llamacpp"
+	llamatts "github.com/mutablelogic/go-llama/llamatts"
+	parakeet "github.com/mutablelogic/go-llama/parakeet"
+	whisper "github.com/mutablelogic/go-llama/whisper"
+	server "github.com/mutablelogic/go-server"
+	cmd "github.com/mutablelogic/go-server/pkg/cmd"
+	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
+)
+
+///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// Flags are the cache's directory, and which engines load its models. Embed
+// them with a prefix, such as "cache.".
+type Flags struct {
+	Path     string `name:"path" env:"LLAMA_CACHE" required:"" type:"existingdir" help:"Directory of the cache's models and voices, which must be writable"`
+	LlamaCpp bool   `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's chat, vision and embedding models"`
+	LlamaTTS bool   `name:"llamatts" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
+	Whisper  bool   `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	Parakeet bool   `name:"parakeet" default:"true" negatable:"" help:"Load parakeet's speech to text models"`
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// WithCache creates the engines which are on, and the cache, with the
+// command's tracer, and the options, registers the cache's HTTP API with the
+// server, when it isn't nil, and calls the function with the cache. The
+// cache runs, pruning itself and unloading idle models, until the function
+// returns, and is then closed, which unloads its models.
+func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(*cache.Manager) error, opts ...cache.Opt) (result error) {
+	// The engines, and the cache
+	engines, err := flags.engines(ctx)
+	if err != nil {
+		return err
+	}
+	opts = append([]cache.Opt{cache.WithTracer(ctx.Tracer())}, opts...)
+	for _, engine := range engines {
+		opts = append(opts, cache.WithEngine(engine))
+	}
+	manager, err := cache.New(ctx.Context(), flags.Path, opts...)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		result = errors.Join(result, manager.Close())
+	}()
+
+	// The cache's HTTP API
+	if runner != nil {
+		runner.Register(func(router *httprouter.Router) error {
+			ctx.Logger().DebugContext(ctx.Context(), "registering cache handlers")
+			return httphandler.RegisterHandlers(manager, router)
+		})
+	}
+
+	// Run the cache until the function returns
+	runCtx, cancel := context.WithCancel(ctx.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- manager.Run(runCtx, ctx.Logger())
+	}()
+	err = fn(manager)
+	cancel()
+	return errors.Join(err, <-done)
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// engines returns the engines which are on, with the command's tracer
+func (flags *Flags) engines(ctx server.Cmd) ([]llama.Engine, error) {
+	var result []llama.Engine
+	var errs []error
+	add := func(engine llama.Engine, err error) {
+		if err != nil {
+			errs = append(errs, err)
+		} else {
+			result = append(result, engine)
+		}
+	}
+	tracer := ctx.Tracer()
+	if flags.LlamaCpp {
+		add(llamacpp.New(llamacpp.WithTracer(tracer)))
+	}
+	if flags.LlamaTTS {
+		add(llamatts.New(llamatts.WithTracer(tracer)))
+	}
+	if flags.Whisper {
+		add(whisper.New(whisper.WithTracer(tracer)))
+	}
+	if flags.Parakeet {
+		add(parakeet.New(parakeet.WithTracer(tracer)))
+	}
+	return result, errors.Join(errs...)
+}
