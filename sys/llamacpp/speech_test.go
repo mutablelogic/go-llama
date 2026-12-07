@@ -107,6 +107,21 @@ func TestSpeech(t *testing.T) {
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 
+	t.Run("CancelStream", func(t *testing.T) {
+		// Cancelled before the prompt: nothing is generated, though Soprano
+		// gives no audio until the end of a stream
+		lctx, sampler := speechContext(t, model)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		params := llamacpp.DefaultSpeakParams()
+		params.Stream = true
+		frames, err := speech.Speak(ctx, lctx, sampler, speechLongText, params, func([]float32, int) error {
+			return nil
+		})
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.Zero(t, frames)
+	})
+
 	t.Run("Unsupported", func(t *testing.T) {
 		lctx, sampler := speechContext(t, model)
 		params := llamacpp.DefaultSpeakParams()

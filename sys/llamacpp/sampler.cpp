@@ -41,9 +41,12 @@ void* llama_go_sampler_new(void* model, llama_go_sampler_params params) {
     // Add samplers in the recommended order:
     // 1. Penalties (if enabled)
     if (params.repeat_penalty != 1.0f || params.frequency_penalty != 0.0f || params.presence_penalty != 0.0f) {
+        // -1 is the whole context, as in llama.cpp's common sampler; the raw
+        // sampler would clamp it to 0 and turn the penalty off
+        const llama_model *lmodel = llama_go_model_get_llama_model(model);
         llama_sampler_chain_add(chain, llama_sampler_init_penalties(
-            llama_vocab_n_tokens(llama_model_get_vocab(llama_go_model_get_llama_model(model))),
-            params.repeat_last_n,
+            llama_vocab_n_tokens(llama_model_get_vocab(lmodel)),
+            params.repeat_last_n < 0 ? llama_model_n_ctx_train(lmodel) : params.repeat_last_n,
             params.repeat_penalty,
             params.frequency_penalty,
             params.presence_penalty

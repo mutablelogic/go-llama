@@ -153,10 +153,11 @@ static int32_t deliver(mtmd_helper_gen_audio *gen, uintptr_t callback) {
         llama_go_set_error("failed to get the generated audio");
         return -1;
     }
-    if (len == 0 || callback == 0) {
+    if (callback == 0) {
         return 0;
     }
-    return goSpeechAudio(callback, reinterpret_cast<const float *>(data), len / sizeof(float), sample_rate) ? 0 : 1;
+    // With no audio yet, the call only checks for cancellation
+    return goSpeechAudio(callback, len ? reinterpret_cast<const float *>(data) : nullptr, len / sizeof(float), sample_rate) ? 0 : 1;
 }
 
 int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
@@ -179,9 +180,23 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
     llama_memory_clear(llama_get_memory(lctx), true);
     llama_sampler_reset(smpl);
 
+    // Without a speaker, a model with predefined voices speaks with the first,
+    // as llama-tts does
+    mtmd_bitmap *default_voice = nullptr;
+    if (!params.speaker && mtmd_gen_audio_get_info(mctx).n_voices > 0) {
+        const char *name = mtmd_gen_audio_voice_name(mctx, 0);
+        default_voice = name ? mtmd_gen_audio_get_voice(mctx, name) : nullptr;
+        if (!default_voice) {
+            llama_go_set_error("failed to load the model's default voice");
+            return -1;
+        }
+        params.speaker = default_voice;
+    }
+
     mtmd_helper_gen_audio *gen = mtmd_helper_gen_audio_init(lctx, mctx);
     if (!gen) {
         llama_go_set_error("the context cannot run this model's audio generation (too small?)");
+        mtmd_bitmap_free(default_voice);
         return -1;
     }
 
@@ -219,6 +234,10 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
 
     // Stage 1: the prompt through the backbone
     while (result == 0) {
+        if (params.callback && !goSpeechAudio(params.callback, nullptr, 0, 0)) {
+            result = 1; // cancelled
+            break;
+        }
         int32_t remaining = mtmd_helper_gen_audio_step_prompt(gen, llama_n_batch(lctx));
         if (remaining < 0) {
             llama_go_set_error("prompt processing failed");
@@ -270,6 +289,7 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
     }
 
     mtmd_helper_gen_audio_free(gen);
+    mtmd_bitmap_free(default_voice);
     if (out_frames) {
         *out_frames = n_frames;
     }
