@@ -17,6 +17,8 @@ import (
 	"testing"
 
 	// Packages
+	cache "github.com/mutablelogic/go-llama/cache"
+	httphandler "github.com/mutablelogic/go-llama/cache/httphandler"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	openapi "github.com/mutablelogic/go-server/pkg/openapi/schema"
 	types "github.com/mutablelogic/go-server/pkg/types"
@@ -71,6 +73,16 @@ var errNotDocumented = errors.New("path is not documented")
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
+
+// NewServer starts a HTTP test server serving the cache's API for the
+// manager. When the test ends the server is closed, and every recorded
+// exchange is checked against the OpenAPI specification.
+func NewServer(t *testing.T, manager *cache.Manager) *Server {
+	t.Helper()
+	return NewServerFunc(t, func(router *httprouter.Router) error {
+		return httphandler.RegisterHandlers(manager, router)
+	})
+}
 
 // NewServerFunc starts a HTTP test server serving the API registered by the
 // function. When the test ends the server is closed, and every recorded
