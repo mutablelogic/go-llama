@@ -1,18 +1,29 @@
 package llama
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+
+	// Packages
+	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
+)
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Error represents an error code
-type Error int
+// Err is an error of the bindings, and the cache, which each returns, or
+// wraps with more detail, so errors.Is matches it
+type Err int
 
 ///////////////////////////////////////////////////////////////////////////////
 // ERROR CODES
 
 const (
-	ErrSuccess Error = iota
+	ErrSuccess Err = iota
 	ErrInvalidContext
 	ErrInvalidModel
 	ErrInvalidArgument
@@ -28,12 +39,14 @@ const (
 	ErrModelNotLoaded
 	ErrNotEmbeddingModel
 	ErrConflict
+	ErrNotImplemented
+	ErrInternal
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // STRINGIFY
 
-func (e Error) String() string {
+func (e Err) String() string {
 	switch e {
 	case ErrSuccess:
 		return "success"
@@ -67,27 +80,122 @@ func (e Error) String() string {
 		return "model does not support embeddings"
 	case ErrConflict:
 		return "conflict"
+	case ErrNotImplemented:
+		return "not implemented"
+	case ErrInternal:
+		return "internal error"
 	default:
 		return fmt.Sprintf("error(%d)", int(e))
 	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// ERROR INTERFACE
+// PUBLIC METHODS
 
-func (e Error) Error() string {
+func (e Err) Error() string {
 	return e.String()
 }
 
-///////////////////////////////////////////////////////////////////////////////
-// WRAPPING
-
-// With returns a new error wrapping this error with additional context
-func (e Error) With(msg string) error {
-	return fmt.Errorf("%w: %s", e, msg)
+// With returns an error wrapping the error code, with a message
+func (e Err) With(args ...any) error {
+	return fmt.Errorf("%w: %s", e, fmt.Sprint(args...))
 }
 
-// Withf returns a new error wrapping this error with formatted context
-func (e Error) Withf(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", e, fmt.Sprintf(format, args...))
+// Withf returns an error wrapping the error code, with a formatted message.
+// As with fmt.Errorf, the format may use %w to wrap errors, so that they can
+// still be matched with errors.Is and errors.As.
+func (e Err) Withf(format string, args ...any) error {
+	return fmt.Errorf("%w: %w", e, fmt.Errorf(format, args...))
+}
+
+// HTTP returns the HTTP status of the error code: a request which isn't
+// valid is a bad request, a model which isn't loaded, or which is busy, is
+// unavailable, and an error in the bindings is an internal error
+func (e Err) HTTP() httpresponse.Err {
+	switch e {
+	case ErrNotFound, ErrKeyNotFound:
+		return httpresponse.ErrNotFound
+	case ErrInvalidArgument, ErrIndexOutOfRange, ErrTypeMismatch, ErrInvalidToken, ErrNotEmbeddingModel:
+		return httpresponse.ErrBadRequest
+	case ErrConflict:
+		return httpresponse.ErrConflict
+	case ErrNotImplemented:
+		return httpresponse.ErrNotImplemented
+	case ErrModelNotLoaded, ErrBatchFull, ErrNoKVSlot:
+		return httpresponse.ErrServiceUnavailable
+	default:
+		return httpresponse.ErrInternalError
+	}
+}
+
+// HTTPStatus returns the HTTP status code of an error, which wraps one, as
+// httpresponse.Err, or is a server's response, as httpresponse.ErrResponse,
+// such as a failed download's. Returns false when it hasn't one.
+func HTTPStatus(err error) (int, bool) {
+	if code, ok := errors.AsType[httpresponse.Err](err); ok {
+		return int(code), true
+	} else if response, ok := errors.AsType[httpresponse.ErrResponse](err); ok && response.Code != 0 {
+		return response.Code, true
+	} else if response, ok := errors.AsType[*httpresponse.ErrResponse](err); ok && response != nil && response.Code != 0 {
+		return response.Code, true
+	}
+	return 0, false
+}
+
+// HTTPErr translates an error into an error wrapping a HTTP status code,
+// which httpresponse.Error uses for the response. The message is prefixed
+// with the status text, and errors.Is and errors.As still match the original
+// error.
+//
+// An Err is translated with its HTTP method, even when it wraps a HTTP
+// status code, such as a failed download's; fs errors (fs.ErrNotExist and so
+// on) to the corresponding status code; and a deadline to a gateway timeout.
+// Other errors which already wrap a HTTP status code are returned unchanged,
+// a server's response is its status, and any other error is an internal
+// error. Returns nil when err is nil.
+func HTTPErr(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	// An error of the bindings, which is the error's status, rather than an
+	// error it wraps
+	if e, ok := errors.AsType[Err](err); ok {
+		return e.HTTP().Withf("%w", err)
+	}
+
+	// Already a HTTP error, or the response of a server, which has its
+	// status
+	if _, ok := errors.AsType[httpresponse.Err](err); ok {
+		return err
+	} else if status, ok := HTTPStatus(err); ok {
+		return httpresponse.Err(status).Withf("%w", err)
+	}
+
+	// A request whose body ends before it should, such as an upload which
+	// is interrupted, is a bad request, and one which takes too long is a
+	// timeout
+	switch {
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return httpresponse.ErrBadRequest.Withf("%w", err)
+	case errors.Is(err, context.DeadlineExceeded):
+		return httpresponse.Err(http.StatusGatewayTimeout).Withf("%w", err)
+	}
+
+	// A filesystem error
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return httpresponse.ErrNotFound.Withf("%w", err)
+	case errors.Is(err, fs.ErrExist):
+		return httpresponse.ErrConflict.Withf("%w", err)
+	case errors.Is(err, fs.ErrPermission):
+		return httpresponse.ErrForbidden.Withf("%w", err)
+	case errors.Is(err, fs.ErrInvalid):
+		return httpresponse.ErrBadRequest.Withf("%w", err)
+	case errors.Is(err, fs.ErrClosed):
+		return httpresponse.ErrServiceUnavailable.Withf("%w", err)
+	}
+
+	// Any other error
+	return httpresponse.ErrInternalError.Withf("%w", err)
 }

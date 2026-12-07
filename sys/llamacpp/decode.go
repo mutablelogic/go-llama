@@ -5,7 +5,6 @@ package llamacpp
 */
 import "C"
 import (
-	"errors"
 	"unsafe"
 )
 
@@ -79,7 +78,7 @@ func (ctx *Context) NEmbd() int32 {
 // MEMORY (KV CACHE) MANAGEMENT
 
 // ErrPartialRemovalNotSupported is returned when partial KV cache removal is not supported.
-var ErrPartialRemovalNotSupported = errors.New("partial memory removal not supported")
+var ErrPartialRemovalNotSupported = ErrNotImplemented.With("partial memory removal")
 
 // MemoryClear clears the memory (KV cache) contents.
 // If clearData is true, the data buffers will also be cleared.
