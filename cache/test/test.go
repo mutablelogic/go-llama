@@ -27,19 +27,26 @@ import (
 // Engine is a fake engine, which counts its loads and unloads, and fails to
 // load when Err is set, and to unload when CloseErr is set. It loads a model
 // whose model file is in its directory. When Wait isn't nil, a load sends
-// on Loading, when it isn't nil, then waits for Wait to be closed.
+// on Loading, when it isn't nil, then waits for Wait to be closed. When
+// Speak isn't nil, its models are speakers, which speak with it.
 type Engine struct {
 	Kind     schema.Engine
 	Err      error
 	CloseErr error
 	Loading  chan struct{}
 	Wait     chan struct{}
+	Speak    func(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error)
 
 	loads, unloads atomic.Int32
 }
 
 type instance struct {
 	engine *Engine
+}
+
+// speaker is a model of an engine which speaks
+type speaker struct {
+	*instance
 }
 
 var _ llama.Engine = (*Engine)(nil)
@@ -137,6 +144,9 @@ func (e *Engine) Load(_ context.Context, model *schema.Model, dir string) (llama
 		return nil, err
 	}
 	e.loads.Add(1)
+	if e.Speak != nil {
+		return speaker{&instance{engine: e}}, nil
+	}
 	return &instance{engine: e}, nil
 }
 
@@ -148,6 +158,22 @@ func (e *Engine) Loads() int {
 // Unloads returns how many models the engine has unloaded
 func (e *Engine) Unloads() int {
 	return int(e.unloads.Load())
+}
+
+// Speak speaks with the engine's function
+func (s speaker) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
+	return s.engine.Speak(ctx, req, clip, fn)
+}
+
+// Silence speaks the number of samples of silence, at the sample rate, in
+// one channel, as a Speak function
+func Silence(samples, sampleRate int) func(context.Context, llama.SpeakRequest, *llama.VoiceClip, llama.AudioFn) (llama.SpeakResult, error) {
+	return func(_ context.Context, _ llama.SpeakRequest, _ *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
+		if err := fn(make([]float32, samples), sampleRate, 1); err != nil {
+			return llama.SpeakResult{}, err
+		}
+		return llama.SpeakResult{SampleRate: sampleRate, Channels: 1, Samples: uint64(samples), Duration: float64(samples) / float64(sampleRate)}, nil
+	}
 }
 
 func (i *instance) Close() error {

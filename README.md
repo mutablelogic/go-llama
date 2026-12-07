@@ -24,7 +24,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
 - `sys/ggml` loads ggml's backends and lists their devices
 - `cache` downloads and loads models and voices, with an HTTP API (`cache/httphandler`)
-- `httpclient` is a client of the cache's HTTP API, which needs none of the libraries
+- `httpclient` is a client of the cache's, tasks' and inference HTTP APIs, which needs none of the libraries
 - `cmd/gollama` is the server
 - `task` queues tasks, such as transcriptions, and runs them in a pool of a number at once
 - `task/httphandler` is the task manager's HTTP API: list, get, cancel and delete tasks
