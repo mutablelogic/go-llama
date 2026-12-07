@@ -59,3 +59,23 @@ func (l *locks) release(path string, p *pathLock) {
 		delete(l.paths, path)
 	}
 }
+
+// tryLock takes the lock on the path, when no one holds it or waits for it,
+// and returns the function which releases it, or returns false
+func (l *locks) tryLock(path string) (func(), bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if _, exists := l.paths[path]; exists {
+		return nil, false
+	}
+	if l.paths == nil {
+		l.paths = make(map[string]*pathLock)
+	}
+	p := &pathLock{ch: make(chan struct{}, 1), refs: 1}
+	p.ch <- struct{}{}
+	l.paths[path] = p
+	return func() {
+		<-p.ch
+		l.release(path, p)
+	}, true
+}

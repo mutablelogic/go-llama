@@ -35,7 +35,8 @@ const manifestFile = ".model.json"
 // the file's name. The progress function, when it isn't nil, is called as
 // the file downloads. When the model is already in the cache, from the same
 // URL, it's returned, and while another call downloads it, this call waits
-// for it. Returns ErrInvalidArgument when the URL isn't one of these, or the
+// for it. A download which fails is resumed by the next, when the server
+// gives the file a strong ETag; Run removes those not resumed. Returns ErrInvalidArgument when the URL isn't one of these, or the
 // model's file is in the cache from another URL.
 func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.LoadModel",
@@ -277,17 +278,43 @@ func (m *Manager) readManifests() ([]*schema.Model, error) {
 	return result, err
 }
 
-// writeManifest writes the model to its directory's manifest, replacing it
-// once it's written, so it's never read part written
+// writeManifest writes the model to its directory's manifest
 func (m *Manager) writeManifest(dir string, model *schema.Model) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return writeJSON(filepath.Join(dir, manifestFile), model)
+}
 
-	data, err := json.MarshalIndent(model, "", "  ")
+// removeEmpty removes the directory, and its parents, while they're empty,
+// up to the cache's directory
+func (m *Manager) removeEmpty(dir string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for dir != m.path && strings.HasPrefix(dir, m.path+string(filepath.Separator)) {
+		if os.Remove(dir) != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// readJSON reads a JSON file into v
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, manifestFile+".*")
+	return json.Unmarshal(data, v)
+}
+
+// writeJSON writes v to a JSON file, replacing it once it's written, so it's
+// never read part written
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
@@ -300,7 +327,7 @@ func (m *Manager) writeManifest(dir string, model *schema.Model) error {
 		os.Remove(f.Name())
 		return err
 	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, manifestFile)); err != nil {
+	if err := os.Rename(f.Name(), path); err != nil {
 		os.Remove(f.Name())
 		return err
 	}
