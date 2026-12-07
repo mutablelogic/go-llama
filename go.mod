@@ -5,7 +5,6 @@ go 1.27.2
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/go-audio/wav v1.1.0
-	github.com/google/uuid v1.6.0
 	github.com/mutablelogic/go-client v1.5.1
 	github.com/mutablelogic/go-server v1.8.35
 	github.com/stretchr/testify v1.12.1
@@ -38,6 +37,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect

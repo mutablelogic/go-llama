@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+	"uuid"
 
 	// Packages
-	uuid "github.com/google/uuid"
 	types "github.com/mutablelogic/go-server/pkg/types"
 )
 

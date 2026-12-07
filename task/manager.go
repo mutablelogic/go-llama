@@ -5,9 +5,9 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"uuid"
 
 	// Packages
-	uuid "github.com/google/uuid"
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	llama "github.com/mutablelogic/go-llama"
 	schema "github.com/mutablelogic/go-llama/task/schema"

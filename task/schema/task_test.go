@@ -1,7 +1,9 @@
 package schema_test
 
 import (
+	"encoding/json"
 	"testing"
+	"uuid"
 
 	// Packages
 	schema "github.com/mutablelogic/go-llama/task/schema"
@@ -29,4 +31,17 @@ func Test_Query_001(t *testing.T) {
 	assert.Equal("kind=transcribe&limit=0&offset=2&state=running", schema.TaskListRequest{
 		Offset: 2, Limit: types.Ptr(uint64(0)), State: schema.StateRunning, Kind: "transcribe",
 	}.Query().Encode())
+}
+
+func Test_Task_001(t *testing.T) {
+	// A task's identifier is a string in its JSON
+	assert := assert.New(t)
+	task := schema.Task{ID: uuid.New(), Kind: "transcribe", State: schema.StateQueued}
+	data, err := json.Marshal(task)
+	if assert.NoError(err) {
+		assert.Contains(string(data), `"id":"`+task.ID.String()+`"`)
+		var other schema.Task
+		assert.NoError(json.Unmarshal(data, &other))
+		assert.Equal(task.ID, other.ID)
+	}
 }
