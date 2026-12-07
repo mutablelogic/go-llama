@@ -138,7 +138,7 @@ func (m *Manager) runTask(ctx context.Context, e *entry) (err error) {
 			err = llama.ErrInternal.Withf("task panicked: %v", r)
 		}
 	}()
-	return e.task.Run(Context{
+	return e.task.Run(llama.TaskContext{
 		Context: ctx,
 		Progress: func(current, total uint64) {
 			m.update(e, func(status *schema.Task) {

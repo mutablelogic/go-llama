@@ -1,3 +1,6 @@
+// Package task runs tasks, which loaded models make, in a pool, which runs
+// at most a number of them at once, and queues the rest, in the order
+// they're added
 package task
 
 import (
@@ -36,7 +39,7 @@ type Manager struct {
 
 // entry is a task, and what the manager knows of it
 type entry struct {
-	task      Task
+	task      llama.Task
 	status    schema.Task
 	span      trace.SpanContext  // of the span which added the task
 	cancel    context.CancelFunc // cancels the task, while it runs
@@ -73,7 +76,7 @@ func New(opts ...Opt) (*Manager, error) {
 
 // Add queues the task, which runs once the pool has room, and returns it.
 // Returns ErrConflict when the manager has stopped running.
-func (m *Manager) Add(ctx context.Context, task Task) (_ *schema.Task, err error) {
+func (m *Manager) Add(ctx context.Context, task llama.Task) (_ *schema.Task, err error) {
 	if task == nil {
 		return nil, llama.ErrInvalidArgument.With("no task")
 	}

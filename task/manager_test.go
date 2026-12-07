@@ -24,16 +24,16 @@ const (
 // testTask is a task which runs the function
 type testTask struct {
 	kind string
-	run  func(task.Context) error
+	run  func(llama.TaskContext) error
 }
 
-func (t testTask) Kind() string               { return t.kind }
-func (t testTask) Run(ctx task.Context) error { return t.run(ctx) }
+func (t testTask) Kind() string                    { return t.kind }
+func (t testTask) Run(ctx llama.TaskContext) error { return t.run(ctx) }
 
 // blocking returns a task which runs until the channel is closed, or it's
 // cancelled
 func blocking(release <-chan struct{}) testTask {
-	return testTask{kind: "block", run: func(ctx task.Context) error {
+	return testTask{kind: "block", run: func(ctx llama.TaskContext) error {
 		select {
 		case <-release:
 			return nil
@@ -125,7 +125,7 @@ func Test_Manager_002(t *testing.T) {
 	assert := assert.New(t)
 	m, _ := newManager(t)
 
-	added, err := m.Add(context.Background(), testTask{kind: "count", run: func(ctx task.Context) error {
+	added, err := m.Add(context.Background(), testTask{kind: "count", run: func(ctx llama.TaskContext) error {
 		ctx.Progress(1, 2)
 		ctx.Result("one")
 		ctx.Progress(2, 2)
@@ -141,7 +141,7 @@ func Test_Manager_002(t *testing.T) {
 	assert.Equal("two", done.Result)
 	assert.Empty(done.Error)
 
-	added, err = m.Add(context.Background(), testTask{kind: "fail", run: func(task.Context) error {
+	added, err = m.Add(context.Background(), testTask{kind: "fail", run: func(llama.TaskContext) error {
 		return errors.New("failed")
 	}})
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func Test_Manager_002(t *testing.T) {
 	assert.Equal(schema.StateError, done.State)
 	assert.Equal("failed", done.Error)
 
-	added, err = m.Add(context.Background(), testTask{kind: "panic", run: func(task.Context) error {
+	added, err = m.Add(context.Background(), testTask{kind: "panic", run: func(llama.TaskContext) error {
 		panic("oops")
 	}})
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func Test_Manager_003(t *testing.T) {
 	running, err := m.Add(context.Background(), blocking(nil))
 	require.NoError(t, err)
 	ran := false
-	queued, err := m.Add(context.Background(), testTask{kind: "queued", run: func(task.Context) error {
+	queued, err := m.Add(context.Background(), testTask{kind: "queued", run: func(llama.TaskContext) error {
 		ran = true
 		return nil
 	}})
@@ -235,7 +235,7 @@ func Test_Manager_006(t *testing.T) {
 	m, _ := newManager(t)
 	var tasks []*schema.Task
 	for _, kind := range []string{"a", "b", "a"} {
-		added, err := m.Add(context.Background(), testTask{kind: kind, run: func(task.Context) error { return nil }})
+		added, err := m.Add(context.Background(), testTask{kind: kind, run: func(llama.TaskContext) error { return nil }})
 		require.NoError(t, err)
 		tasks = append(tasks, added)
 	}

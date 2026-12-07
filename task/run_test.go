@@ -11,6 +11,7 @@ import (
 	"weak"
 
 	// Packages
+	llama "github.com/mutablelogic/go-llama"
 	task "github.com/mutablelogic/go-llama/task"
 	schema "github.com/mutablelogic/go-llama/task/schema"
 	assert "github.com/stretchr/testify/assert"
@@ -45,9 +46,9 @@ func Test_Run_001(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- m.Run(ctx, slog.New(slog.NewJSONHandler(&buf, nil))) }()
 
-	for _, fn := range []func(task.Context) error{
-		func(task.Context) error { return nil },
-		func(task.Context) error { return errors.New("failed") },
+	for _, fn := range []func(llama.TaskContext) error{
+		func(llama.TaskContext) error { return nil },
+		func(llama.TaskContext) error { return errors.New("failed") },
 	} {
 		added, err := m.Add(context.Background(), testTask{kind: "log", run: fn})
 		require.NoError(t, err)
@@ -66,7 +67,7 @@ func Test_Run_002(t *testing.T) {
 	// cancelled, rather than done
 	for range 20 {
 		m, stop := newManager(t)
-		added, err := m.Add(context.Background(), testTask{kind: "ignore", run: func(ctx task.Context) error {
+		added, err := m.Add(context.Background(), testTask{kind: "ignore", run: func(ctx llama.TaskContext) error {
 			<-ctx.Done()
 			return nil
 		}})
@@ -80,7 +81,7 @@ func Test_Run_002(t *testing.T) {
 func Test_Run_003(t *testing.T) {
 	// A task which has run, and is removed, isn't kept by the manager
 	m, _ := newManager(t)
-	big := &testTask{kind: "big", run: func(task.Context) error { return nil }}
+	big := &testTask{kind: "big", run: func(llama.TaskContext) error { return nil }}
 	ref := weak.Make(big)
 	added, err := m.Add(context.Background(), big)
 	require.NoError(t, err)
