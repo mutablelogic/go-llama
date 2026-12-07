@@ -145,8 +145,8 @@ func (m *Manager) UnloadModel(ctx context.Context, path string) (_ *schema.Model
 
 // release releases the loaded model, which a task was using, which is then
 // idle from now, or closed when it's the last use of it once the manager is
-// closed
-func (m *Manager) release(path string, loaded *loadedModel) {
+// closed, returning the error of closing it
+func (m *Manager) release(path string, loaded *loadedModel) error {
 	m.loadedMu.Lock()
 	loaded.users--
 	loaded.used = time.Now()
@@ -156,8 +156,9 @@ func (m *Manager) release(path string, loaded *loadedModel) {
 	}
 	m.loadedMu.Unlock()
 	if closing {
-		loaded.instance.Close()
+		return loaded.instance.Close()
 	}
+	return nil
 }
 
 // isClosed returns true once the manager is closed

@@ -89,7 +89,8 @@ func Test_Speak_002(t *testing.T) {
 }
 
 func Test_Speak_003(t *testing.T) {
-	// The audio function's error stops it, and a cancelled context stops it
+	// The audio function's error stops it, and a cancelled context stops it,
+	// or its wait while it speaks another request
 	assert := assert.New(t)
 	model := load(t, tinyVoca)
 	errStop := llama.ErrConflict.With("stop")
@@ -102,7 +103,25 @@ func Test_Speak_003(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err = model.Speak(cancelled, req, nil, nil)
-	assert.Error(err)
+	assert.ErrorIs(err, context.Canceled)
+
+	// While it speaks another request, the wait is cancelled with the
+	// context
+	release := model.Hold()
+	defer release()
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error)
+	go func() {
+		_, err := model.Speak(ctx, req, nil, nil)
+		result <- err
+	}()
+	cancel()
+	select {
+	case err := <-result:
+		assert.ErrorIs(err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait wasn't cancelled")
+	}
 }
 
 func Test_Speak_004(t *testing.T) {

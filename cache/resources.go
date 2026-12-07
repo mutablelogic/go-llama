@@ -2,13 +2,13 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
 	// Packages
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	llama "github.com/mutablelogic/go-llama"
-	schema "github.com/mutablelogic/go-llama/cache/schema"
 	attribute "go.opentelemetry.io/otel/attribute"
 )
 
@@ -24,11 +24,11 @@ const DefaultKeepAlive = 5 * time.Minute
 
 // WithModel calls the function with the model at the path, loading it with
 // DefaultKeepAlive when it isn't loaded, and keeps it loaded until the
-// function returns: it isn't idle, and isn't unloaded. A common model which
-// isn't in the cache is downloaded first. A model which is in use when the
-// manager closes is unloaded once the function returns. Returns
-// ErrNotFound when there's no model, LoadModel's errors, and the
-// function's.
+// function returns: it isn't idle, and isn't unloaded. A common model's
+// files which aren't in the cache are downloaded first. A model which is in
+// use when the manager closes is unloaded once the function returns, and
+// the error of that is returned too. Returns ErrNotFound when there's no
+// model, LoadModel's errors, and the function's.
 func (m *Manager) WithModel(ctx context.Context, path string, fn func(llama.Instance) error) (err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.WithModel",
 		attribute.String("arg.path", path),
@@ -44,18 +44,18 @@ func (m *Manager) WithModel(ctx context.Context, path string, fn func(llama.Inst
 			loaded.users++
 			loaded.used = time.Now()
 			m.loadedMu.Unlock()
-			defer m.release(path, loaded)
+			defer func() { err = errors.Join(err, m.release(path, loaded)) }()
 			return fn(loaded.instance)
 		}
 		m.loadedMu.Unlock()
 
-		// Load it, downloading it first when it's a common model which isn't
-		// in the cache, and then use it, unless it's unloaded first, when
-		// it's loaded again
-		model, err := m.GetModel(ctx, path)
+		// Load it, downloading first the files of a common model which
+		// aren't in the cache, such as an mmproj whose download failed, and
+		// then use it, unless it's unloaded first, when it's loaded again
+		common, err := catalogue()
 		if err != nil {
 			return err
-		} else if model.Status == schema.ModelAvailable {
+		} else if common[path] != nil {
 			_, err = m.LoadModel(ctx, path, DefaultKeepAlive, nil)
 		} else {
 			_, err = m.load(ctx, path, DefaultKeepAlive)

@@ -55,8 +55,17 @@ func Test_Delete_002(t *testing.T) {
 	assert.NoError(err)
 	assert.True(deleted)
 
+	// Delete's error is returned, even when it's ErrNotFound
+	errNotFound := llama.ErrNotFound.With("file")
+	done, err := m.Do(context.Background(), testTask{kind: "do", run: func(llama.TaskContext) error { return nil }, delete: func() error { return errNotFound }})
+	assert.ErrorIs(err, llama.ErrNotFound)
+	if assert.NotNil(done) {
+		_, err = m.Get(done.ID)
+		assert.NoError(err, "kept")
+	}
+
 	errRun, errDelete := errors.New("run"), errors.New("delete")
-	done, err := m.Do(context.Background(), testTask{kind: "do", run: func(llama.TaskContext) error { return errRun }, delete: func() error { return errDelete }})
+	done, err = m.Do(context.Background(), testTask{kind: "do", run: func(llama.TaskContext) error { return errRun }, delete: func() error { return errDelete }})
 	assert.ErrorIs(err, errRun)
 	assert.ErrorIs(err, errDelete)
 	if assert.NotNil(done) {

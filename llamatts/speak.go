@@ -24,11 +24,18 @@ var _ llama.Speaker = (*Model)(nil)
 // with the audio as it's made. A voice which isn't one of the model's goes
 // to its template, when it has one. Returns ErrInvalidArgument when the
 // model hasn't the voice, or doesn't clone voices, and ErrModelNotLoaded
-// once it's closed.
+// once it's closed. It waits for the model to finish speaking another
+// request, unless the context is done first, when it returns its error.
 func (m *Model) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (result llama.SpeakResult, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.speech == nil {
+	select {
+	case m.sem <- struct{}{}:
+		defer func() { <-m.sem }()
+	case <-ctx.Done():
+		return result, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return result, err
+	} else if m.speech == nil {
 		return result, llama.ErrModelNotLoaded.With(req.Model)
 	}
 	info := m.speech.Info()
