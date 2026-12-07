@@ -1,6 +1,7 @@
 [
   {
     "family": "Parakeet",
+    "engine": "parakeet",
     "capabilities": ["transcribe"],
     "description": "NVIDIA Parakeet TDT 0.6B v3: fast, accurate speech to text in 25 European languages, with punctuation and word timestamps",
     "files": [
@@ -9,6 +10,7 @@
   },
   {
     "family": "Whisper",
+    "engine": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper tiny: the smallest and fastest multilingual model, for testing and low-power devices",
     "files": [
@@ -17,6 +19,7 @@
   },
   {
     "family": "Whisper",
+    "engine": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper base: small multilingual model, faster than real time on a CPU",
     "files": [
@@ -25,6 +28,7 @@
   },
   {
     "family": "Whisper",
+    "engine": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper small: multilingual, a good balance of speed and accuracy on a CPU",
     "files": [
@@ -33,6 +37,7 @@
   },
   {
     "family": "Whisper",
+    "engine": "whisper",
     "capabilities": ["transcribe", "translate"],
     "description": "OpenAI Whisper medium: multilingual, more accurate, best with a GPU",
     "files": [
@@ -41,6 +46,7 @@
   },
   {
     "family": "Whisper",
+    "engine": "whisper",
     "capabilities": ["transcribe"],
     "description": "OpenAI Whisper large v3 turbo: near large-v3 accuracy in 99 languages at several times the speed; doesn't translate",
     "files": [
@@ -49,6 +55,7 @@
   },
   {
     "family": "Silero VAD",
+    "engine": "whisper",
     "capabilities": ["vad"],
     "description": "Silero voice activity detection v6.2: finds speech in audio, so whisper.cpp skips silence",
     "files": [
@@ -57,6 +64,7 @@
   },
   {
     "family": "Llama-3.2",
+    "engine": "llamacpp",
     "capabilities": ["chat"],
     "description": "Meta Llama 3.2 1B Instruct: small chat model with tool calling, 128K context",
     "files": [
@@ -65,6 +73,7 @@
   },
   {
     "family": "Qwen3",
+    "engine": "llamacpp",
     "capabilities": ["chat", "reasoning"],
     "description": "Qwen3 0.6B: very small multilingual chat model, which can think before it answers",
     "files": [
@@ -73,6 +82,7 @@
   },
   {
     "family": "Gemma-3",
+    "engine": "llamacpp",
     "capabilities": ["chat"],
     "description": "Google Gemma 3 1B instruction tuned: small multilingual chat model, 32K context",
     "files": [
@@ -81,6 +91,7 @@
   },
   {
     "family": "Gemma-3",
+    "engine": "llamacpp",
     "capabilities": ["chat", "vision"],
     "description": "Google Gemma 3 4B instruction tuned: multilingual chat model which also reads images, 128K context",
     "files": [
@@ -90,6 +101,7 @@
   },
   {
     "family": "EmbeddingGemma",
+    "engine": "llamacpp",
     "capabilities": ["embedding"],
     "description": "Google EmbeddingGemma 300M: multilingual text embeddings, for search and retrieval",
     "files": [
@@ -98,6 +110,7 @@
   },
   {
     "family": "all-MiniLM-L6-v2",
+    "engine": "llamacpp",
     "capabilities": ["embedding"],
     "description": "all-MiniLM-L6-v2: tiny, fast English sentence embeddings (384 dimensions)",
     "files": [
@@ -106,6 +119,7 @@
   },
   {
     "family": "Kokoro",
+    "engine": "llamatts",
     "capabilities": ["speech"],
     "description": "Kokoro 82M: natural English text to speech (US and UK), with many voices, from phonemes; no voice cloning",
     "files": [
@@ -115,6 +129,7 @@
   },
   {
     "family": "Soprano",
+    "engine": "llamatts",
     "capabilities": ["speech"],
     "description": "Soprano 1.1 80M: fast English text to speech with one voice; the whole utterance is generated before it plays",
     "files": [
@@ -124,6 +139,7 @@
   },
   {
     "family": "Qwen3-TTS",
+    "engine": "llamatts",
     "capabilities": ["speech", "voice-clone"],
     "description": "Qwen3-TTS 1.7B: multilingual text to speech which clones a voice from a short sample, and streams; slow without a GPU",
     "files": [
@@ -133,6 +149,7 @@
   },
   {
     "family": "tiny-voca",
+    "engine": "llamatts",
     "capabilities": ["speech"],
     "description": "tiny-voca: a very small text to speech model, for testing the pipeline rather than for listening",
     "files": [

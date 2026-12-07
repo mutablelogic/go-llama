@@ -21,6 +21,7 @@ type ModelListRequest struct {
 	OffsetLimit
 	Status     ModelStatus `json:"status,omitempty" help:"Returns only the models with this status" enum:"available,cached,loaded" example:"cached" optional:""`
 	Family     string      `json:"family,omitempty" help:"Returns only the models of this family, ignoring case" example:"Whisper" optional:""`
+	Engine     Engine      `json:"engine,omitempty" help:"Returns only the models which this engine runs" enum:"llamacpp,llamatts,whisper,parakeet" example:"whisper" optional:""`
 	Capability string      `json:"capability,omitempty" help:"Returns only the models with this capability" example:"transcribe" optional:""`
 	Repo       string      `json:"repo,omitempty" help:"Returns only the models from this repository" example:"ggerganov/whisper.cpp" optional:""`
 }
