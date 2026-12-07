@@ -58,3 +58,13 @@ func Response(path, url string, offset int64, status int, etag string) error {
 func (m *Manager) ReadManifest(path string) (*schema.Model, error) {
 	return m.readManifest(filepath.Join(m.path, filepath.FromSlash(path)))
 }
+
+// UnloadIdle unloads the models idle as of now, for the tests
+func (m *Manager) UnloadIdle(now time.Time) ([]string, error) {
+	return m.unloadIdle(now)
+}
+
+// Touch resets a loaded model's idle time, as a use of it does, for the tests
+func (m *Manager) Touch(path string) {
+	m.touch(path)
+}

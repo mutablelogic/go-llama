@@ -28,7 +28,7 @@ const manifestFile = ".model.json"
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// LoadModel downloads a model into the cache, and returns it. The name is
+// DownloadModel downloads a model into the cache, and returns it. The name is
 // the URL of a file: hf://org/repo[@branch]/path/file, a Hugging Face URL of
 // a file, or any other http or https URL of a file; or the path of a common
 // model. A common model, or the URL of any of its files, such as its mmproj,
@@ -44,8 +44,8 @@ const manifestFile = ".model.json"
 // strong ETag; Run removes those not resumed. Returns ErrInvalidArgument
 // when the name isn't one of these, or a file is in the cache from another
 // URL, and ErrNotFound when it's a path which isn't a common model's.
-func (m *Manager) LoadModel(ctx context.Context, name string, fn ProgressFn) (_ *schema.Model, err error) {
-	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.LoadModel",
+func (m *Manager) DownloadModel(ctx context.Context, name string, fn ProgressFn) (_ *schema.Model, err error) {
+	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.DownloadModel",
 		attribute.String("arg.name", name),
 	)
 	defer func() { endSpan(err) }()
@@ -158,6 +158,7 @@ func (m *Manager) GetModel(ctx context.Context, path string) (_ *schema.Model, e
 	switch {
 	case err == nil:
 		withCommon(model, common[model.Path])
+		m.withLoaded(model)
 		return model, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
@@ -171,7 +172,8 @@ func (m *Manager) GetModel(ctx context.Context, path string) (_ *schema.Model, e
 // DeleteModel removes the model at the path from the cache, and returns it,
 // as it was. It waits for any download of the model. The model's directory
 // is removed when it's empty, but not other models in it. Returns
-// ErrNotFound when the model isn't in the cache.
+// ErrNotFound when the model isn't in the cache, and ErrConflict when it's
+// loaded.
 func (m *Manager) DeleteModel(ctx context.Context, path string) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.DeleteModel",
 		attribute.String("arg.path", path),
@@ -195,6 +197,8 @@ func (m *Manager) DeleteModel(ctx context.Context, path string) (_ *schema.Model
 		return nil, err
 	} else if model.Status == schema.ModelAvailable {
 		return nil, llama.ErrNotFound.Withf("model not in the cache: %q", path)
+	} else if model.Status == schema.ModelLoaded {
+		return nil, llama.ErrConflict.Withf("model is loaded: %q", path)
 	}
 
 	// Remove the manifest first, so the model isn't listed as it's removed,
@@ -244,6 +248,7 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (
 	models := make([]*schema.Model, 0, len(cached)+len(common))
 	for _, model := range cached {
 		withCommon(model, common[model.Path])
+		m.withLoaded(model)
 		delete(common, model.Path)
 		models = append(models, model)
 	}

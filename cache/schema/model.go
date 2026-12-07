@@ -32,6 +32,7 @@ type Model struct {
 	Variant      string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
 	Files        []ModelFile `json:"files,omitempty" readonly:"" help:"Files of the model"`
 	CreatedAt    time.Time   `json:"created_at,omitzero" readonly:"" help:"When the model was added to the cache"`
+	ExpiresAt    time.Time   `json:"expires_at,omitzero" readonly:"" help:"When the model, which is loaded, is unloaded unless it's used, or empty when it's kept loaded"`
 }
 
 // ModelFile is a file of a model, in its directory
@@ -93,12 +94,15 @@ func (f ModelFile) String() string {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// File returns the model's first file of the type, or nil when it hasn't one
+// File returns the model's file of the type whose name is first, which is
+// the first part of a split model, whichever part downloaded first, or nil
+// when it hasn't one
 func (m *Model) File(t FileType) *ModelFile {
+	var file *ModelFile
 	for i := range m.Files {
-		if m.Files[i].Type == t {
-			return &m.Files[i]
+		if m.Files[i].Type == t && (file == nil || m.Files[i].Name < file.Name) {
+			file = &m.Files[i]
 		}
 	}
-	return nil
+	return file
 }

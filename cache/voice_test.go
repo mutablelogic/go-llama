@@ -230,9 +230,9 @@ func Test_Voice_006(t *testing.T) {
 	if _, err := manager.CreateVoice(context.Background(), "jfk", schema.VoiceMeta{}, bytes.NewReader(clip(t, "jfk.wav"))); err != nil {
 		t.Fatal(err)
 	}
-	_, err := manager.LoadModel(context.Background(), "hf://voices/repo/model.gguf", nil)
+	_, err := manager.DownloadModel(context.Background(), "hf://voices/repo/model.gguf", nil)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
-	_, err = manager.LoadModel(context.Background(), "https://voices/repo/model.gguf", nil)
+	_, err = manager.DownloadModel(context.Background(), "https://voices/repo/model.gguf", nil)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 	_, err = manager.GetModel(context.Background(), "voices/jfk")
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
@@ -280,7 +280,7 @@ func Test_Voice_008(t *testing.T) {
 	// Voices, in any case, isn't a model's directory
 	manager := newManager(t)
 	for _, name := range []string{"hf://Voices/repo/model.gguf", "https://VOICES/repo/model.gguf"} {
-		_, err := manager.LoadModel(context.Background(), name, nil)
+		_, err := manager.DownloadModel(context.Background(), name, nil)
 		assert.ErrorIs(t, err, llama.ErrInvalidArgument, name)
 	}
 	_, err := manager.GetModel(context.Background(), "Voices/alice")
