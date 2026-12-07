@@ -7,7 +7,7 @@ import (
 
 	// Packages
 	cache "github.com/mutablelogic/go-llama/cache"
-	test "github.com/mutablelogic/go-llama/cache/test"
+	test "github.com/mutablelogic/go-llama/test"
 	httprequest "github.com/mutablelogic/go-server/pkg/httprequest"
 	httpresponse "github.com/mutablelogic/go-server/pkg/httpresponse"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"

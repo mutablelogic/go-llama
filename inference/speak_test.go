@@ -13,10 +13,10 @@ import (
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
-	test "github.com/mutablelogic/go-llama/cache/test"
 	inference "github.com/mutablelogic/go-llama/inference"
 	task "github.com/mutablelogic/go-llama/task"
 	taskschema "github.com/mutablelogic/go-llama/task/schema"
+	test "github.com/mutablelogic/go-llama/test"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )

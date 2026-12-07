@@ -10,7 +10,7 @@ import (
 	cache "github.com/mutablelogic/go-llama/cache"
 	cmd "github.com/mutablelogic/go-llama/cache/cmd"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
-	test "github.com/mutablelogic/go-llama/cache/test"
+	test "github.com/mutablelogic/go-llama/test"
 	types "github.com/mutablelogic/go-server/pkg/types"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
