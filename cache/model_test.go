@@ -50,9 +50,16 @@ func (fn roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 // Face, or anywhere, get the file at path
 func hfManager(t *testing.T, path string) *cache.Manager {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return hfHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, path)
 	}))
+}
+
+// hfHandler returns a manager of a new directory, whose requests to Hugging
+// Face, or anywhere, go to the handler
+func hfHandler(t *testing.T, handler http.Handler) *cache.Manager {
+	t.Helper()
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	target, err := url.Parse(srv.URL)
 	if err != nil {
@@ -360,6 +367,84 @@ func Test_LoadModel_012(t *testing.T) {
 			}
 		})
 	}
+}
+
+const (
+	kokoroPath   = "ggml-org/Kokoro-82M-GGUF/Kokoro-82M-F32"
+	kokoroMMProj = "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf"
+)
+
+func Test_LoadModel_013(t *testing.T) {
+	// A common model, by its path, or the URL of any of its files, loads all
+	// its files into its directory
+	for _, name := range []string{kokoroPath, kokoroMMProj} {
+		t.Run(name, func(t *testing.T) {
+			assert := assert.New(t)
+			manager := hfManager(t, testModel)
+			model, err := manager.LoadModel(context.Background(), name, nil)
+			if !assert.NoError(err) {
+				t.FailNow()
+			}
+			assert.Equal(kokoroPath, model.Path)
+			assert.Equal(schema.ModelCached, model.Status)
+			assert.Equal("Kokoro", model.Family)
+			if assert.Len(model.Files, 2) {
+				assert.Equal(schema.ModelFile{Name: "Kokoro-82M-F32.gguf", Size: model.Files[0].Size, Type: schema.FileModel, URL: "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf"}, model.Files[0])
+				assert.Equal(schema.ModelFile{Name: "mmproj-Kokoro-82M-F16.gguf", Size: model.Files[1].Size, Type: schema.FileMMProj, URL: kokoroMMProj}, model.Files[1])
+			}
+			for _, file := range model.Files {
+				assert.FileExists(filepath.Join(manager.Path(), filepath.FromSlash(kokoroPath), file.Name))
+			}
+
+			// One model is listed as cached
+			list, err := manager.ListModels(context.Background(), schema.ModelListRequest{Status: schema.ModelCached})
+			if assert.NoError(err) && assert.Len(list.Body, 1) {
+				assert.Equal(kokoroPath, list.Body[0].Path)
+			}
+		})
+	}
+}
+
+func Test_LoadModel_014(t *testing.T) {
+	// A path which isn't a common model's isn't found
+	manager := newManager(t)
+	for _, name := range []string{"org/repo/model", "org/../model", ""} {
+		_, err := manager.LoadModel(context.Background(), name, nil)
+		assert.ErrorIs(t, err, llama.ErrNotFound, name)
+	}
+}
+
+func Test_LoadModel_015(t *testing.T) {
+	// When a model's second file fails, its first is kept, and the next load
+	// downloads only the second
+	assert := assert.New(t)
+	var fail atomic.Bool
+	var requests atomic.Int32
+	fail.Store(true)
+	manager := hfHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if fail.Load() && strings.Contains(r.URL.Path, "mmproj") {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeFile(w, r, testModel)
+	}))
+
+	_, err := manager.LoadModel(context.Background(), kokoroPath, nil)
+	assert.Error(err)
+	model, err := manager.GetModel(context.Background(), kokoroPath)
+	if assert.NoError(err) {
+		assert.Equal(schema.ModelCached, model.Status)
+		assert.Len(model.Files, 1)
+	}
+
+	fail.Store(false)
+	requests.Store(0)
+	model, err = manager.LoadModel(context.Background(), kokoroPath, nil)
+	if assert.NoError(err) {
+		assert.Len(model.Files, 2)
+	}
+	assert.Equal(int32(1), requests.Load(), "only the second file")
 }
 
 func Test_DeleteModel_006(t *testing.T) {

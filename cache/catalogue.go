@@ -2,6 +2,7 @@ package cache
 
 import (
 	"encoding/json"
+	"strings"
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
@@ -10,7 +11,64 @@ import (
 )
 
 ///////////////////////////////////////////////////////////////////////////////
+// TYPES
+
+// modelFile is a file of a model to download, and its type
+type modelFile struct {
+	src  *source
+	kind schema.FileType
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
+
+// resolve returns the directory of the model to load, and its files, with
+// its model first: those of the common model at the path, or with a file at
+// the URL, or else the file at the URL, which is a model. Returns
+// ErrNotFound when it's a path which isn't a common model's.
+func resolve(name string) (string, []modelFile, error) {
+	common, err := commonModels()
+	if err != nil {
+		return "", nil, err
+	}
+
+	// The path of a common model
+	if !strings.Contains(name, "://") {
+		for _, model := range common {
+			if model.Path == name {
+				return commonFiles(model)
+			}
+		}
+		return "", nil, llama.ErrNotFound.Withf("not a common model: %q", name)
+	}
+
+	// The URL of a common model's file, or of another file
+	src, err := parseSource(name)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, model := range common {
+		for _, file := range model.Files {
+			if other, err := parseSource(file.URL); err == nil && other.url.String() == src.url.String() {
+				return commonFiles(model)
+			}
+		}
+	}
+	return src.path(), []modelFile{{src: src, kind: schema.FileModel}}, nil
+}
+
+// commonFiles returns the directory of a common model, and its files
+func commonFiles(model *schema.Model) (string, []modelFile, error) {
+	files := make([]modelFile, 0, len(model.Files))
+	for _, file := range model.Files {
+		src, err := parseSource(file.URL)
+		if err != nil {
+			return "", nil, err
+		}
+		files = append(files, modelFile{src: src, kind: file.Type})
+	}
+	return model.Path, files, nil
+}
 
 // catalogue returns the common models in docs/models.json, keyed by their
 // directory in the cache, which is where their first file goes
