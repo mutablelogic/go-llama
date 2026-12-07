@@ -78,6 +78,7 @@ func (m *Manager) DownloadModel(ctx context.Context, name string, fn ProgressFn)
 			CreatedAt: time.Now().UTC().Truncate(time.Second),
 		}
 	}
+	engine := model.Engine
 	if common != nil {
 		model.Engine = common.Engine
 	}
@@ -106,6 +107,21 @@ func (m *Manager) DownloadModel(ctx context.Context, name string, fn ProgressFn)
 				model.Engine = detectEngine(isGGUF)
 			}
 		}
+		if err := m.writeManifest(dir, model); err != nil {
+			return nil, err
+		}
+		engine = model.Engine
+	}
+
+	// A model cached without an engine gets one from its model file, and a
+	// common model's engine replaces the one in the manifest
+	if model.Engine == "" {
+		if file := model.File(schema.FileModel); file != nil {
+			_, isGGUF := ggufFamily(filepath.Join(dir, file.Name))
+			model.Engine = detectEngine(isGGUF)
+		}
+	}
+	if model.Engine != engine {
 		if err := m.writeManifest(dir, model); err != nil {
 			return nil, err
 		}

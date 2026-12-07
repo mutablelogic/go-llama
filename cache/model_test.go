@@ -860,3 +860,50 @@ func Test_Models_002(t *testing.T) {
 		}
 	}
 }
+
+func Test_LoadModel_017(t *testing.T) {
+	// A model cached without an engine gets one when it's downloaded again,
+	// though it has no files to download, and it's in its manifest
+	for _, test := range []struct {
+		url    string
+		engine schema.Engine
+	}{
+		{"https://example.com/org/repo/stories-Q8_0.gguf", schema.EngineLlamaCpp},
+		{"https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf", schema.EngineLlamaTTS},
+	} {
+		t.Run(test.url, func(t *testing.T) {
+			assert := assert.New(t)
+			manager := hfManager(t, testModel)
+			model, err := manager.LoadModel(context.Background(), test.url, nil)
+			if !assert.NoError(err) {
+				t.FailNow()
+			}
+
+			// Remove the engine from the manifest, as it was before engines
+			path := filepath.Join(manager.Path(), filepath.FromSlash(model.Path), ".model.json")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var manifest map[string]any
+			if err := json.Unmarshal(data, &manifest); err != nil {
+				t.Fatal(err)
+			}
+			delete(manifest, "engine")
+			if data, err = json.Marshal(manifest); err != nil {
+				t.Fatal(err)
+			} else if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			// Downloaded again, it has its engine, in its manifest
+			model, err = manager.LoadModel(context.Background(), test.url, nil)
+			if assert.NoError(err) {
+				assert.Equal(test.engine, model.Engine)
+			}
+			if manifest, err := manager.ReadManifest(model.Path); assert.NoError(err) {
+				assert.Equal(test.engine, manifest.Engine)
+			}
+		})
+	}
+}
