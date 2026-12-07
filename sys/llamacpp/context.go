@@ -46,6 +46,17 @@ type Context struct {
 	model  *Model   // Keep reference to prevent GC
 	typeK  GGMLType // KV cache K type (for reference)
 	typeV  GGMLType // KV cache V type (for reference)
+
+	// The tokens CompleteNative left in sequence 0, for prefix caching.
+	// Anything else which changes the memory forgets them
+	cached []Token
+}
+
+// forget the cached tokens, when the memory changes other than by a completion
+func (ctx *Context) forget() {
+	if ctx != nil {
+		ctx.cached = nil
+	}
 }
 
 // AttentionType specifies the attention pattern for embeddings
@@ -283,6 +294,7 @@ func (c *Context) StateGetData() ([]byte, error) {
 // StateSetData restores full context state from a byte slice.
 // Returns the number of bytes read, or an error if restoration failed.
 func (c *Context) StateSetData(data []byte) (uint64, error) {
+	c.forget()
 	if c.handle == nil {
 		return 0, ErrInvalidContext
 	}
@@ -331,6 +343,7 @@ func (c *Context) StateSaveFile(path string, tokens []Token) error {
 // If maxTokens > 0, also loads tokens into the returned slice.
 // Returns tokens and error.
 func (c *Context) StateLoadFile(path string, maxTokens int) ([]Token, error) {
+	c.forget()
 	if c.handle == nil {
 		return nil, ErrInvalidContext
 	}
@@ -395,6 +408,7 @@ func (c *Context) StateSeqGetData(seqID int32) ([]byte, error) {
 // StateSeqSetData restores a sequence's state from a byte slice.
 // Returns the number of bytes read, or an error if restoration failed.
 func (c *Context) StateSeqSetData(seqID int32, data []byte) (uint64, error) {
+	c.forget()
 	if c.handle == nil {
 		return 0, ErrInvalidContext
 	}
@@ -444,6 +458,7 @@ func (c *Context) StateSeqSaveFile(path string, seqID int32, tokens []Token) (ui
 // If maxTokens > 0, also loads tokens into the returned slice.
 // Returns tokens read, bytes read, and error.
 func (c *Context) StateSeqLoadFile(path string, seqID int32, maxTokens int) ([]Token, uint64, error) {
+	c.forget()
 	if c.handle == nil {
 		return nil, 0, ErrInvalidContext
 	}
