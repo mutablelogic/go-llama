@@ -43,14 +43,23 @@ jobs:
 
       - name: Restore libraries
         id: cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: build/install
           key: ${{ steps.libs.outputs.key }}
 
+      # Saved as soon as they're built, so a run whose tests fail doesn't
+      # build them again
       - name: Build libraries
         if: steps.cache.outputs.cache-hit != 'true'
         run: make libs
+
+      - name: Save libraries
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: build/install
+          key: ${{ steps.libs.outputs.key }}
 
       # The tests which download models (parakeet, text to speech) are
       # skipped with -short. The tests run once, with the race detector.
