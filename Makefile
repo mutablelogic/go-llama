@@ -12,7 +12,8 @@ VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
 # Paths for building. ggml and llama.cpp are built by the docker-cudaml
 # submodule, at the versions it pins, and installed to PREFIX
 BUILD_DIR ?= build
-PREFIX ?= $(abspath $(BUILD_DIR))/install
+PREFIX ?= $(BUILD_DIR)/install
+override PREFIX := $(abspath $(PREFIX))
 CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
 ifeq ($(OS),linux)
@@ -60,9 +61,11 @@ go-llama-client:
 
 # Build ggml and llama.cpp with docker-cudaml, and install them to PREFIX.
 # Backends are detected (CUDA, Vulkan; Metal on macOS) and can be set
-# with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on
+# with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on. Build and install
+# are separate makes, so -j never installs before the build has finished
 libs: submodule
-	@$(MAKE) -C $(CUDAML) ggml llama install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) ggml llama PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
 $(PREFIX)/lib/pkgconfig/llama.pc:
 	@$(MAKE) libs
