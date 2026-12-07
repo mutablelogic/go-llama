@@ -110,13 +110,16 @@ Use `go-llama --help` or `go-llama <command> --help` for full options. Server co
   - `schema/` - API types
 - `sys/llamacpp` contains native bindings to llama.cpp
 - `sys/gguf` contains GGUF parsing helpers
-- `third_party/docker-cudaml` is a submodule which pins and builds ggml and llama.cpp
+- `sys/whisper` contains native bindings to whisper.cpp
+- `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
+- `sys/ggml` loads ggml's backends and lists their devices
+- `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 - `etc/` contains Dockerfiles
 
 ### Building
 
 ~~~bash
-# Build ggml and llama.cpp into build/install (once; make libs to rebuild)
+# Build ggml, llama.cpp and whisper.cpp into build/install (once; make libs to rebuild)
 make libs
 
 # Build server binary
@@ -129,7 +132,7 @@ make go-llama-client
 make docker
 ~~~
 
-ggml and llama.cpp are built as shared libraries, which the binary links from `build/install`
+ggml, llama.cpp and whisper.cpp are built as shared libraries, which the binary links from `build/install`
 (set `PREFIX` to install them elsewhere).
 
 * **Linux:** CUDA is built if `nvcc` is found, and Vulkan if `glslc` and the Vulkan headers are.
@@ -137,7 +140,8 @@ ggml and llama.cpp are built as shared libraries, which the binary links from `b
 * **macOS:** Metal is built in.
 * Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
 
-Run the tests with `make test`.
+Run the tests with `make test`. The whisper and parakeet tests download models (the Parakeet one,
+356 MB, is cached in the user cache directory); `TEST_FLAGS=-short` skips the Parakeet download.
 
 ## Contributing & License
 
