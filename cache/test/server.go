@@ -53,11 +53,15 @@ type Exchange struct {
 	ResponseBody   []byte
 }
 
-// recorder captures the status code and body written by a handler
+// recorder captures the status code, headers and body of the response a
+// handler sends: the status and headers when the response is committed, by
+// its first final status, or its first write or flush
 type recorder struct {
 	http.ResponseWriter
-	status int
-	body   bytes.Buffer
+	committed bool
+	status    int
+	header    http.Header
+	body      bytes.Buffer
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -242,8 +246,9 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
 	// Serve the request, capturing the response
-	rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+	rec := &recorder{ResponseWriter: w}
 	s.router.ServeHTTP(rec, r)
+	rec.commit(http.StatusOK)
 
 	// Record the exchange
 	s.mu.Lock()
@@ -255,7 +260,7 @@ func (s *Server) record(w http.ResponseWriter, r *http.Request) {
 		RequestHeader:  r.Header.Clone(),
 		RequestBody:    body,
 		Status:         rec.status,
-		ResponseHeader: rec.Header().Clone(),
+		ResponseHeader: rec.header,
 		ResponseBody:   rec.body.Bytes(),
 	})
 }
@@ -285,7 +290,7 @@ func verify(spec *openapi.Spec, exchange Exchange) error {
 
 	// Check the request body for successful requests. Requests which fail
 	// may do so because the body is invalid.
-	if exchange.Status >= 200 && exchange.Status < 300 && op.RequestBody != nil {
+	if exchange.Status >= 200 && exchange.Status < 300 && op.RequestBody != nil && (op.RequestBody.Required || len(exchange.RequestBody) > 0) {
 		if err := validate(op.RequestBody.Content, exchange.requestHeader(), exchange.RequestBody); err != nil {
 			return fmt.Errorf("request body: %w", err)
 		}
@@ -448,19 +453,44 @@ func formObject(header http.Header, body []byte) ([]byte, error) {
 // RECORDER
 
 func (r *recorder) WriteHeader(status int) {
-	r.status = status
-	r.ResponseWriter.WriteHeader(status)
+	// An informational response isn't the response, which follows it
+	if status >= 100 && status < 200 {
+		r.ResponseWriter.WriteHeader(status)
+		return
+	}
+	if !r.committed {
+		r.commit(status)
+		r.ResponseWriter.WriteHeader(status)
+	}
 }
 
 func (r *recorder) Write(data []byte) (int, error) {
+	r.commit(http.StatusOK)
 	r.body.Write(data)
 	return r.ResponseWriter.Write(data)
 }
 
-// Unwrap returns the response writer, so a response controller can flush a
-// stream, and set its deadlines
+// Flush sends what's written, committing the response, so a stream which
+// asserts http.Flusher can be served
+func (r *recorder) Flush() {
+	r.commit(http.StatusOK)
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// Unwrap returns the response writer, so a response controller can set its
+// deadlines
 func (r *recorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
+}
+
+// commit records the status, and the headers as they're sent, unless the
+// response is committed already
+func (r *recorder) commit(status int) {
+	if !r.committed {
+		r.committed, r.status, r.header = true, status, r.ResponseWriter.Header().Clone()
+	}
 }
 
 // isRedirect returns true for a redirect status code
