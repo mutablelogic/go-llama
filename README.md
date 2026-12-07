@@ -25,6 +25,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `sys/ggml` loads ggml's backends and lists their devices
 - `cache` downloads and loads models and voices, with an HTTP API (`cache/httphandler`)
 - `cmd/gollama` is the server
+- `task` queues tasks, such as transcriptions, and runs them in a pool of a number at once
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
 ### Building
