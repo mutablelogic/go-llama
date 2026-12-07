@@ -1,3 +1,5 @@
+//go:build !client
+
 // Package cmd has the cache's flags, which create the cache, its engines,
 // and its HTTP API, for a server
 package cmd

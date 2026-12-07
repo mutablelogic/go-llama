@@ -24,6 +24,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
 - `sys/ggml` loads ggml's backends and lists their devices
 - `cache` downloads and loads models and voices, with an HTTP API (`cache/httphandler`)
+- `httpclient` is a client of the cache's HTTP API, which needs none of the libraries
 - `cmd/gollama` is the server
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
@@ -47,7 +48,8 @@ Build the server with `make build`, then run it with `build/gollama run`. Models
 the user's cache folder, or in `--path` (`$LLAMA_CACHE`), which must exist. Turn engines off with
 `--no-llamacpp`, `--no-llamatts`, `--no-whisper` or `--no-parakeet`.
 
-`make client` builds `gollama` without the server, which needs none of the libraries.
+`make client` builds `gollama` without the server, which needs none of the libraries. Both have the commands which
+call a server, such as `gollama models`, `gollama model-download` and `gollama voice-create`, at `$GOLLAMA_ADDR`.
 
 Run `go vet` and the tests with `make test`, or the tests with the race detector with `make race-test`.
 The tests download models, once, to the user cache directory:
