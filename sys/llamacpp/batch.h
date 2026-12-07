@@ -64,10 +64,6 @@ int32_t llama_go_batch_decode(void* ctx_handle, llama_go_batch* batch);
 // Returns: 0 on success, negative on error
 int32_t llama_go_batch_encode(void* ctx_handle, llama_go_batch* batch);
 
-// Get a pointer to the underlying llama_batch for direct access
-// This is mainly for internal use
-void* llama_go_batch_get_native(llama_go_batch* batch);
-
 #ifdef __cplusplus
 }
 #endif
