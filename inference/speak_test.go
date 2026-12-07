@@ -225,8 +225,8 @@ func Test_SpeakTask_004(t *testing.T) {
 }
 
 func Test_SpeakTask_005(t *testing.T) {
-	// A task which fails to speak to a file leaves no file, and has no
-	// audio, and nor has a task which doesn't speak to a file
+	// A task which fails to speak to a file, or panics, leaves no file, and
+	// has no audio, and nor has a task which doesn't speak to a file
 	assert := assert.New(t)
 	dir := t.TempDir()
 	e := &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}, speaks: true}
@@ -244,12 +244,18 @@ func Test_SpeakTask_005(t *testing.T) {
 		_, err = m.Audio(added.ID)
 		assert.ErrorIs(err, llama.ErrNotFound, req.Model)
 	}
+	// Nor does a speaker which panics
+	e.onSpeak = func(*llama.VoiceClip) error { panic("speak") }
+	speak, err := m.SpeakFileTask(llama.SpeakRequest{Model: path, Text: "hello"})
+	require.NoError(t, err)
+	_, err = tasks.Do(context.Background(), speak)
+	assert.ErrorIs(err, llama.ErrInternal, "panicked")
 	files, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Empty(files)
 
 	e.onSpeak = nil
-	speak, err := m.SpeakTask(llama.SpeakRequest{Model: path, Text: "hello"}, nil)
+	speak, err = m.SpeakTask(llama.SpeakRequest{Model: path, Text: "hello"}, nil)
 	require.NoError(t, err)
 	added, err := tasks.Add(context.Background(), speak)
 	require.NoError(t, err)
@@ -259,4 +265,38 @@ func Test_SpeakTask_005(t *testing.T) {
 	assert.ErrorIs(err, llama.ErrNotFound, "not to a file")
 	_, err = inference.New(test.NewManager(t), inference.WithDir(""))
 	assert.ErrorIs(err, llama.ErrInvalidArgument, "no directory")
+}
+
+func Test_SpeakTask_006(t *testing.T) {
+	// A task which is cancelled as it finishes speaking has no audio, and
+	// its file is deleted with it
+	assert := assert.New(t)
+	dir := t.TempDir()
+	e := &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}, speaks: true}
+	m, tasks, path := newManager(t, e, inference.WithDir(dir))
+	speaking, release := make(chan struct{}), make(chan struct{})
+	e.onSpeak = func(*llama.VoiceClip) error {
+		close(speaking)
+		<-release
+		return nil
+	}
+	speak, err := m.SpeakFileTask(llama.SpeakRequest{Model: path, Text: "hello"})
+	require.NoError(t, err)
+	added, err := tasks.Add(context.Background(), speak)
+	require.NoError(t, err)
+	<-speaking
+	_, err = tasks.Cancel(added.ID)
+	require.NoError(t, err)
+	close(release)
+	done, err := tasks.Wait(context.Background(), added.ID)
+	require.NoError(t, err)
+	assert.Equal(taskschema.StateCancelled, done.State)
+	_, err = m.Audio(added.ID)
+	assert.ErrorIs(err, llama.ErrNotFound, "cancelled")
+
+	_, err = tasks.Remove(added.ID)
+	require.NoError(t, err)
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(files)
 }

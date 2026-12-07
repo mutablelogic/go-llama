@@ -9,6 +9,7 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
+	schema "github.com/mutablelogic/go-llama/task/schema"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -68,14 +69,15 @@ func (m *Manager) SpeakFileTask(req llama.SpeakRequest) (llama.Task, error) {
 
 // Audio returns the path of the WAV file of a task which spoke to a file,
 // and is done. Returns ErrNotFound when there's no task, or it has no
-// audio, such as when it failed, and ErrConflict when it hasn't finished.
+// audio, such as when it failed, or was cancelled, and ErrConflict when it
+// hasn't finished.
 func (m *Manager) Audio(id uuid.UUID) (string, error) {
 	task, err := m.tasks.Get(id)
 	if err != nil {
 		return "", err
 	} else if !task.State.Finished() {
 		return "", llama.ErrConflict.Withf("task %v is %v", id, task.State)
-	} else if result, ok := task.Result.(audioResult); !ok {
+	} else if result, ok := task.Result.(audioResult); !ok || task.State != schema.StateDone {
 		return "", llama.ErrNotFound.Withf("task %v has no audio", id)
 	} else {
 		return result.Path, nil
@@ -102,7 +104,7 @@ func (t *speakTask) Delete() error {
 // to clone, which it keeps, while it speaks. Returns ErrNotFound when
 // there's no model or voice, and ErrInvalidArgument when the model doesn't
 // speak.
-func (t *speakTask) Run(ctx llama.TaskContext) error {
+func (t *speakTask) Run(ctx llama.TaskContext) (err error) {
 	if !t.file {
 		result, err := t.run(ctx, t.fn)
 		if err == nil {
@@ -111,7 +113,8 @@ func (t *speakTask) Run(ctx llama.TaskContext) error {
 		return err
 	}
 
-	// Speak to a file, which is removed when it fails
+	// Speak to a file, which is closed and removed unless it's written,
+	// such as when it fails, or the speaker panics
 	if err := os.MkdirAll(t.manager.dir, 0o755); err != nil {
 		return err
 	}
@@ -119,15 +122,24 @@ func (t *speakTask) Run(ctx llama.TaskContext) error {
 	if err != nil {
 		return err
 	}
+	written := false
+	defer func() {
+		if !written {
+			f.Close()
+			err = errors.Join(err, os.Remove(f.Name()))
+		}
+	}()
 	wav := newWAVWriter(f)
 	result, err := t.run(ctx, wav.Write)
 	if err == nil {
 		err = wav.Close()
 	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return errors.Join(err, os.Remove(f.Name()))
+	if err != nil {
+		return err
+	} else if err := f.Close(); err != nil {
+		return err
 	}
-	t.path = f.Name()
+	written, t.path = true, f.Name()
 	ctx.Result(audioResult{SpeakResult: result, Path: t.path})
 	return nil
 }
