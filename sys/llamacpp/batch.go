@@ -148,7 +148,10 @@ func (b *Batch) SetLogits(idx int32, logits bool) error {
 // Decode processes the batch using the given context.
 // This runs the model forward pass and populates the KV cache.
 // Returns nil on success.
-// Returns ErrNoKVSlot if no KV cache slot is available (try smaller batch or larger context).
+// Returns ErrNoKVSlot if no KV cache slot is available (try smaller batch or larger context),
+// ErrInvalidArgument if the batch has more tokens than the context's batch size or a
+// sequence ID which isn't below its NSeqMax, and ErrInvalidToken for a token which isn't
+// in the vocabulary.
 func (b *Batch) Decode(ctx *Context) error {
 	if b.handle == nil {
 		return ErrInvalidContext
@@ -158,14 +161,13 @@ func (b *Batch) Decode(ctx *Context) error {
 	}
 
 	ctx.forget()
-	result := C.llama_go_batch_decode(ctx.handle, b.handle)
-	switch result {
+	switch result := C.llama_go_batch_decode(ctx.handle, b.handle); result {
 	case 0:
 		return nil
 	case 1:
 		return ErrNoKVSlot
 	default:
-		return getLastError()
+		return batchError(result)
 	}
 }
 
@@ -180,11 +182,23 @@ func (b *Batch) Encode(ctx *Context) error {
 	}
 
 	ctx.forget()
-	result := C.llama_go_batch_encode(ctx.handle, b.handle)
-	if result < 0 {
-		return getLastError()
+	if result := C.llama_go_batch_encode(ctx.handle, b.handle); result < 0 {
+		return batchError(result)
 	}
 	return nil
+}
+
+// batchError returns the C code's last error, which is ErrInvalidToken or
+// ErrInvalidArgument when the batch doesn't fit the context
+func batchError(result C.int32_t) error {
+	switch result {
+	case C.LLAMA_GO_BATCH_BAD_TOKEN:
+		return lastError(ErrInvalidToken)
+	case C.LLAMA_GO_BATCH_TOO_LARGE, C.LLAMA_GO_BATCH_BAD_SEQ_ID:
+		return lastError(ErrInvalidArgument)
+	default:
+		return getLastError()
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
