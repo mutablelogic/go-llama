@@ -90,7 +90,7 @@ func newManager(t *testing.T) *cache.Manager {
 	return manager
 }
 
-func Test_LoadModel_001(t *testing.T) {
+func Test_DownloadModel_001(t *testing.T) {
 	// A model is downloaded to its directory, with its manifest
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
@@ -101,7 +101,7 @@ func Test_LoadModel_001(t *testing.T) {
 
 	var calls int
 	var received, total int64
-	model, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", func(file string, r, n int64) error {
+	model, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", func(file string, r, n int64) error {
 		assert.Equal("stories-Q8_0.gguf", file)
 		calls, received, total = calls+1, r, n
 		return nil
@@ -139,34 +139,34 @@ func Test_LoadModel_001(t *testing.T) {
 	assert.Len(entries, 2)
 }
 
-func Test_LoadModel_002(t *testing.T) {
+func Test_DownloadModel_002(t *testing.T) {
 	// A download which fails leaves no files
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/missing.bin", nil)
+	_, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/missing.bin", nil)
 	assert.Error(err)
 	assertNoFiles(t, manager.Path())
 }
 
-func Test_LoadModel_003(t *testing.T) {
+func Test_DownloadModel_003(t *testing.T) {
 	// The progress function stops the download, and leaves no files
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
 	errStop := errors.New("stop")
-	_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/model.gguf", func(string, int64, int64) error {
+	_, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/model.gguf", func(string, int64, int64) error {
 		return errStop
 	})
 	assert.ErrorIs(err, errStop)
 	assertNoFiles(t, manager.Path())
 }
 
-func Test_LoadModel_004(t *testing.T) {
+func Test_DownloadModel_004(t *testing.T) {
 	// A cancelled context stops the download
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := manager.LoadModel(ctx, srv.URL+"/org/repo/model.gguf", nil)
+	_, err := manager.DownloadModel(ctx, srv.URL+"/org/repo/model.gguf", nil)
 	assert.ErrorIs(err, context.Canceled)
 	assertNoFiles(t, manager.Path())
 }
@@ -182,14 +182,14 @@ func assertNoFiles(t *testing.T, dir string) {
 	})
 }
 
-func Test_LoadModel_005(t *testing.T) {
+func Test_DownloadModel_005(t *testing.T) {
 	// A model from Hugging Face, which redirects to its CDN
 	if testing.Short() {
 		t.Skip("skipping download in short mode")
 	}
 	assert := assert.New(t)
 	manager := newManager(t)
-	model, err := manager.LoadModel(context.Background(), "hf://ggml-org/tiny-voca-GGUF/tiny-voca-F32.gguf", nil)
+	model, err := manager.DownloadModel(context.Background(), "hf://ggml-org/tiny-voca-GGUF/tiny-voca-F32.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -203,7 +203,7 @@ func Test_LoadModel_005(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_006(t *testing.T) {
+func Test_DownloadModel_006(t *testing.T) {
 	// A model already in the cache is returned, without a download
 	assert := assert.New(t)
 	var requests int
@@ -214,12 +214,12 @@ func Test_LoadModel_006(t *testing.T) {
 	t.Cleanup(srv.Close)
 	manager := newManager(t)
 
-	first, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	first, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	assert.Equal(schema.ModelCached, first.Status)
-	second, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", func(string, int64, int64) error {
+	second, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", func(string, int64, int64) error {
 		t.Error("unexpected progress")
 		return nil
 	})
@@ -229,15 +229,15 @@ func Test_LoadModel_006(t *testing.T) {
 	assert.Equal(1, requests)
 }
 
-func Test_LoadModel_007(t *testing.T) {
+func Test_DownloadModel_007(t *testing.T) {
 	// A file from another URL doesn't replace the file in the cache
 	assert := assert.New(t)
 	srv1, srv2, manager := server(t), server(t), newManager(t)
-	first, err := manager.LoadModel(context.Background(), srv1.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	first, err := manager.DownloadModel(context.Background(), srv1.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	_, err = manager.LoadModel(context.Background(), srv2.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	_, err = manager.DownloadModel(context.Background(), srv2.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 
 	// The model is still from the first URL
@@ -247,7 +247,7 @@ func Test_LoadModel_007(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_008(t *testing.T) {
+func Test_DownloadModel_008(t *testing.T) {
 	// Calls which load a model at once download it once
 	assert := assert.New(t)
 	var requests atomic.Int32
@@ -265,7 +265,7 @@ func Test_LoadModel_008(t *testing.T) {
 	errs := make([]error, len(models))
 	for i := range models {
 		wg.Go(func() {
-			models[i], errs[i] = manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+			models[i], errs[i] = manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 		})
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -280,7 +280,7 @@ func Test_LoadModel_008(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_009(t *testing.T) {
+func Test_DownloadModel_009(t *testing.T) {
 	// A call which waits for another's download stops when its context does
 	assert := assert.New(t)
 	release := make(chan struct{})
@@ -293,29 +293,29 @@ func Test_LoadModel_009(t *testing.T) {
 
 	done := make(chan error)
 	go func() {
-		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+		_, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 		done <- err
 	}()
 	time.Sleep(100 * time.Millisecond)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	_, err := manager.LoadModel(ctx, srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	_, err := manager.DownloadModel(ctx, srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	assert.ErrorIs(err, context.DeadlineExceeded)
 
 	close(release)
 	assert.NoError(<-done)
 }
 
-func Test_LoadModel_010(t *testing.T) {
+func Test_DownloadModel_010(t *testing.T) {
 	// The parts of a split model are one model, with both files
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	first, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
+	first, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	second, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00002-of-00002.gguf", nil)
+	second, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00002-of-00002.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -327,7 +327,7 @@ func Test_LoadModel_010(t *testing.T) {
 	}
 
 	// Each is in the cache, and both are deleted with the model
-	again, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
+	again, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/Big-Q8_0-00001-of-00002.gguf", nil)
 	if assert.NoError(err) {
 		assert.Equal(second, again)
 	}
@@ -336,12 +336,12 @@ func Test_LoadModel_010(t *testing.T) {
 	assert.NoDirExists(filepath.Join(manager.Path(), "127.0.0.1"))
 }
 
-func Test_LoadModel_011(t *testing.T) {
+func Test_DownloadModel_011(t *testing.T) {
 	// A common model's file has the common model's type, such as Silero's,
 	// which is vad
 	assert := assert.New(t)
 	manager := hfManager(t, testModel)
-	model, err := manager.LoadModel(context.Background(), "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin", nil)
+	model, err := manager.DownloadModel(context.Background(), "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -351,7 +351,7 @@ func Test_LoadModel_011(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_012(t *testing.T) {
+func Test_DownloadModel_012(t *testing.T) {
 	// A model's family is its GGUF file's base name, or name, or the common
 	// model's, which is curated, when it's one of them. Its engine is the
 	// common model's, or else llama.cpp for a GGUF file and whisper.cpp for
@@ -369,7 +369,7 @@ func Test_LoadModel_012(t *testing.T) {
 	} {
 		t.Run(test.url, func(t *testing.T) {
 			manager := hfManager(t, test.file)
-			model, err := manager.LoadModel(context.Background(), test.url, nil)
+			model, err := manager.DownloadModel(context.Background(), test.url, nil)
 			if assert.NoError(t, err) {
 				assert.Equal(t, test.family, model.Family)
 				assert.Equal(t, test.engine, model.Engine)
@@ -389,14 +389,14 @@ const (
 	kokoroMMProj = "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf"
 )
 
-func Test_LoadModel_013(t *testing.T) {
+func Test_DownloadModel_013(t *testing.T) {
 	// A common model, by its path, or the URL of any of its files, loads all
 	// its files into its directory
 	for _, name := range []string{kokoroPath, kokoroMMProj} {
 		t.Run(name, func(t *testing.T) {
 			assert := assert.New(t)
 			manager := hfManager(t, testModel)
-			model, err := manager.LoadModel(context.Background(), name, nil)
+			model, err := manager.DownloadModel(context.Background(), name, nil)
 			if !assert.NoError(err) {
 				t.FailNow()
 			}
@@ -420,16 +420,16 @@ func Test_LoadModel_013(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_014(t *testing.T) {
+func Test_DownloadModel_014(t *testing.T) {
 	// A path which isn't a common model's isn't found
 	manager := newManager(t)
 	for _, name := range []string{"org/repo/model", "org/../model", ""} {
-		_, err := manager.LoadModel(context.Background(), name, nil)
+		_, err := manager.DownloadModel(context.Background(), name, nil)
 		assert.ErrorIs(t, err, llama.ErrNotFound, name)
 	}
 }
 
-func Test_LoadModel_015(t *testing.T) {
+func Test_DownloadModel_015(t *testing.T) {
 	// When a model's second file fails, its first is kept, and the next load
 	// downloads only the second
 	assert := assert.New(t)
@@ -445,7 +445,7 @@ func Test_LoadModel_015(t *testing.T) {
 		http.ServeFile(w, r, testModel)
 	}))
 
-	_, err := manager.LoadModel(context.Background(), kokoroPath, nil)
+	_, err := manager.DownloadModel(context.Background(), kokoroPath, nil)
 	assert.Error(err)
 	model, err := manager.GetModel(context.Background(), kokoroPath)
 	if assert.NoError(err) {
@@ -455,14 +455,14 @@ func Test_LoadModel_015(t *testing.T) {
 
 	fail.Store(false)
 	requests.Store(0)
-	model, err = manager.LoadModel(context.Background(), kokoroPath, nil)
+	model, err = manager.DownloadModel(context.Background(), kokoroPath, nil)
 	if assert.NoError(err) {
 		assert.Len(model.Files, 2)
 	}
 	assert.Equal(int32(1), requests.Load(), "only the second file")
 }
 
-func Test_LoadModel_016(t *testing.T) {
+func Test_DownloadModel_016(t *testing.T) {
 	// A manifest which can't be read isn't replaced, and nothing is
 	// downloaded
 	assert := assert.New(t)
@@ -479,7 +479,7 @@ func Test_LoadModel_016(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := manager.LoadModel(context.Background(), "https://example.com/org/repo/stories-Q8_0.gguf", nil)
+	_, err := manager.DownloadModel(context.Background(), "https://example.com/org/repo/stories-Q8_0.gguf", nil)
 	assert.ErrorIs(err, llama.ErrInvalidModel)
 	assert.Zero(requests.Load())
 	data, err := os.ReadFile(filepath.Join(dir, ".model.json"))
@@ -502,7 +502,7 @@ func Test_DeleteModel_006(t *testing.T) {
 
 	done := make(chan error)
 	go func() {
-		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+		_, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 		done <- err
 	}()
 	time.Sleep(100 * time.Millisecond)
@@ -522,7 +522,7 @@ func Test_GetModel_001(t *testing.T) {
 	// A model in the cache, a common model, and neither
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	loaded, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -561,7 +561,7 @@ func Test_DeleteModel_001(t *testing.T) {
 	// A model is removed, with its directory, and returned as it was
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	loaded, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -615,11 +615,11 @@ func Test_DeleteModel_003(t *testing.T) {
 	// A model in another's directory isn't removed with it
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	outer, err := manager.LoadModel(context.Background(), srv.URL+"/models/tiny.gguf", nil)
+	outer, err := manager.DownloadModel(context.Background(), srv.URL+"/models/tiny.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
-	inner, err := manager.LoadModel(context.Background(), srv.URL+"/models/tiny/inner.gguf", nil)
+	inner, err := manager.DownloadModel(context.Background(), srv.URL+"/models/tiny/inner.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -640,7 +640,7 @@ func Test_DeleteModel_004(t *testing.T) {
 	// context is done
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	loaded, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -686,7 +686,7 @@ func Test_ListModels_002(t *testing.T) {
 	// A downloaded model is listed as cached
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	loaded, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -756,7 +756,7 @@ func Test_ListModels_004(t *testing.T) {
 	// Models are filtered, and paged after filtering
 	assert := assert.New(t)
 	srv, manager := server(t), newManager(t)
-	if _, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil); err != nil {
+	if _, err := manager.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil); err != nil {
 		t.Fatal(err)
 	}
 	list := func(req schema.ModelListRequest) *schema.ModelList {

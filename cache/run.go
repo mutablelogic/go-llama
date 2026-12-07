@@ -22,6 +22,10 @@ const (
 	// PruneInterval is how often Run prunes the cache
 	PruneInterval = time.Hour
 
+	// UnloadInterval is how often Run unloads the models which have been
+	// idle for longer than their keep-alive
+	UnloadInterval = 10 * time.Second
+
 	// PartialRetention is how long a partial download is kept, to resume
 	PartialRetention = 7 * 24 * time.Hour
 
@@ -42,10 +46,11 @@ var (
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// Run prunes the cache when it starts, and every PruneInterval, until the
-// context is cancelled, when it returns nil. Errors are logged with the
-// logger, or aren't when it's nil. Returns ErrConflict when it's running
-// already.
+// Run prunes the cache when it starts, and every PruneInterval, and unloads
+// the models which have been idle for longer than their keep-alive every
+// UnloadInterval, until the context is cancelled, when it returns nil.
+// Errors, and the models unloaded, are logged with the logger, or aren't
+// when it's nil. Returns ErrConflict when it's running already.
 func (m *Manager) Run(ctx context.Context, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
@@ -54,16 +59,30 @@ func (m *Manager) Run(ctx context.Context, logger *slog.Logger) error {
 		return llama.ErrConflict.With("cache is running already")
 	}
 	defer m.running.Store(false)
-	ticker := time.NewTicker(PruneInterval)
-	defer ticker.Stop()
+	prune := time.NewTicker(PruneInterval)
+	defer prune.Stop()
+	unload := time.NewTicker(UnloadInterval)
+	defer unload.Stop()
 	for {
 		if err := m.prune(ctx, time.Now()); err != nil {
 			logger.ErrorContext(ctx, "pruning the cache", "error", err.Error())
 		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
+	idle:
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-prune.C:
+				break idle
+			case now := <-unload.C:
+				paths, err := m.unloadIdle(now)
+				for _, path := range paths {
+					logger.InfoContext(ctx, "unloaded idle model", "path", path)
+				}
+				if err != nil {
+					logger.ErrorContext(ctx, "unloading idle models", "error", err.Error())
+				}
+			}
 		}
 	}
 }

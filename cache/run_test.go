@@ -90,7 +90,7 @@ func Test_Resume_001(t *testing.T) {
 	url := srv.URL + "/org/repo/stories-Q8_0.gguf"
 	dir := filepath.Join(manager.Path(), filepath.FromSlash(testPath))
 
-	_, err := manager.LoadModel(context.Background(), url, nil)
+	_, err := manager.DownloadModel(context.Background(), url, nil)
 	assert.Error(err)
 	info, err := os.Stat(filepath.Join(dir, ".stories-Q8_0.gguf.part"))
 	if assert.NoError(err) {
@@ -99,7 +99,7 @@ func Test_Resume_001(t *testing.T) {
 
 	abort.Store(false)
 	var first int64 = -1
-	_, err = manager.LoadModel(context.Background(), url, func(_ string, received, _ int64) error {
+	_, err = manager.DownloadModel(context.Background(), url, func(_ string, received, _ int64) error {
 		if first < 0 {
 			first = received
 		}
@@ -120,7 +120,7 @@ func Test_Resume_002(t *testing.T) {
 	dir := filepath.Join(manager.Path(), filepath.FromSlash(testPath))
 	writePartial(t, dir, url, `"v1"`, 1000)
 
-	_, err := manager.LoadModel(context.Background(), url, nil)
+	_, err := manager.DownloadModel(context.Background(), url, nil)
 	if assert.NoError(t, err) {
 		assert.Equal(t, "bytes=1000-", rng.Load())
 		assertComplete(t, dir)
@@ -144,7 +144,7 @@ func Test_Resume_003(t *testing.T) {
 			dir := filepath.Join(manager.Path(), filepath.FromSlash(testPath))
 			writePartial(t, dir, meta[0], meta[1], 1000)
 
-			_, err := manager.LoadModel(context.Background(), url, nil)
+			_, err := manager.DownloadModel(context.Background(), url, nil)
 			if assert.NoError(t, err) {
 				assert.Empty(t, rng.Load())
 				assertComplete(t, dir)
@@ -166,7 +166,7 @@ func Test_Resume_004(t *testing.T) {
 	}
 	writePartial(t, dir, url, `"v1"`, len(data))
 
-	_, err = manager.LoadModel(context.Background(), url, nil)
+	_, err = manager.DownloadModel(context.Background(), url, nil)
 	if assert.NoError(t, err) {
 		assert.Empty(t, rng.Load(), "the restart doesn't ask for a range")
 		assertComplete(t, dir)

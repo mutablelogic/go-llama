@@ -6,15 +6,18 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
 	otel "github.com/mutablelogic/go-client/pkg/otel"
 	llama "github.com/mutablelogic/go-llama"
+	schema "github.com/mutablelogic/go-llama/cache/schema"
 	attribute "go.opentelemetry.io/otel/attribute"
 	trace "go.opentelemetry.io/otel/trace"
 )
@@ -30,6 +33,19 @@ type Manager struct {
 	path    string
 	tracer  trace.Tracer
 	client  *client.Client // Downloads models
+	engines map[schema.Engine]llama.Engine
+
+	// Models loaded into memory, by path
+	loadedMu sync.Mutex
+	loaded   map[string]*loadedModel
+}
+
+// loadedModel is a model loaded into memory, which is unloaded when it's
+// been idle for longer than its keep-alive, unless that's zero
+type loadedModel struct {
+	instance  llama.Instance
+	keepAlive time.Duration
+	used      time.Time
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -84,14 +100,19 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) 
 		return nil, err
 	}
 
-	return &Manager{path: path, tracer: o.tracer, client: c}, nil
+	return &Manager{path: path, tracer: o.tracer, client: c, engines: o.engines, loaded: make(map[string]*loadedModel)}, nil
 }
 
-// Close releases the manager's resources
+// Close unloads the models which are loaded, and returns any errors
 func (m *Manager) Close() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return nil
+	m.loadedMu.Lock()
+	defer m.loadedMu.Unlock()
+	var result error
+	for path, loaded := range m.loaded {
+		result = errors.Join(result, loaded.instance.Close())
+		delete(m.loaded, path)
+	}
+	return result
 }
 
 ///////////////////////////////////////////////////////////////////////////////
