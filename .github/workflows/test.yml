@@ -50,13 +50,15 @@ jobs:
           key: ${{ steps.libs.outputs.key }}
 
       # Saved as soon as they're built, so a run whose tests fail doesn't
-      # build them again
+      # build them again. Only main saves them: a cache saved on main is
+      # restored by every pull request, but one saved by a pull request is
+      # only seen by it
       - name: Build libraries
         if: steps.cache.outputs.cache-hit != 'true'
         run: make libs
 
       - name: Save libraries
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
           path: build/install
