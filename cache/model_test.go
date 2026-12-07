@@ -353,20 +353,32 @@ func Test_LoadModel_011(t *testing.T) {
 
 func Test_LoadModel_012(t *testing.T) {
 	// A model's family is its GGUF file's base name, or name, or the common
-	// model's, which is curated, when it's one of them
+	// model's, which is curated, when it's one of them. Its engine is the
+	// common model's, or else llama.cpp for a GGUF file and whisper.cpp for
+	// any other.
 	for _, test := range []struct {
 		file, url, family string
+		engine            schema.Engine
 	}{
-		{"../testdata/all-MiniLM-L6-v2-Q4_K_M.gguf", "https://example.com/org/repo/all-MiniLM-L6-v2-Q4_K_M.gguf", "all-MiniLM-L6-v2"},
-		{testModel, "https://example.com/org/repo/stories-Q8_0.gguf", "llama"},
-		{"../testdata/jfk.wav", "https://example.com/org/repo/ggml-tiny.bin", ""},
-		{testModel, "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "Qwen3"},
+		{"../testdata/all-MiniLM-L6-v2-Q4_K_M.gguf", "https://example.com/org/repo/all-MiniLM-L6-v2-Q4_K_M.gguf", "all-MiniLM-L6-v2", schema.EngineLlamaCpp},
+		{testModel, "https://example.com/org/repo/stories-Q8_0.gguf", "llama", schema.EngineLlamaCpp},
+		{"../testdata/jfk.wav", "https://example.com/org/repo/ggml-tiny.bin", "", schema.EngineWhisper},
+		{testModel, "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "Qwen3", schema.EngineLlamaCpp},
+		{"../testdata/jfk.wav", "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q4_0.bin", "Parakeet", schema.EngineParakeet},
+		{testModel, "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf", "Kokoro", schema.EngineLlamaTTS},
 	} {
 		t.Run(test.url, func(t *testing.T) {
 			manager := hfManager(t, test.file)
 			model, err := manager.LoadModel(context.Background(), test.url, nil)
 			if assert.NoError(t, err) {
 				assert.Equal(t, test.family, model.Family)
+				assert.Equal(t, test.engine, model.Engine)
+			}
+
+			// The engine is in the model's manifest
+			manifest, err := manager.ReadManifest(model.Path)
+			if assert.NoError(t, err) {
+				assert.Equal(t, test.engine, manifest.Engine)
 			}
 		})
 	}
@@ -773,6 +785,12 @@ func Test_ListModels_004(t *testing.T) {
 	assert.Equal(whisper.Count-1, list(schema.ModelListRequest{Capability: "translate"}).Count, "large-v3-turbo doesn't translate")
 	assert.Equal(whisper.Count, list(schema.ModelListRequest{Repo: "ggerganov/whisper.cpp"}).Count)
 	assert.Zero(list(schema.ModelListRequest{Family: "whisper", Status: schema.ModelCached}).Count)
+
+	// By engine: whisper.cpp runs Whisper and Silero VAD, and llama.cpp the
+	// model in the cache
+	assert.Equal(whisper.Count+1, list(schema.ModelListRequest{Engine: schema.EngineWhisper}).Count)
+	assert.Equal(uint64(1), list(schema.ModelListRequest{Engine: schema.EngineLlamaCpp, Status: schema.ModelCached}).Count)
+	assert.Equal(uint64(1), list(schema.ModelListRequest{Engine: schema.EngineParakeet}).Count)
 
 	// Paged
 	limit := uint64(2)

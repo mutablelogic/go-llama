@@ -4,7 +4,11 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
+
+	// Packages
+	schema "github.com/mutablelogic/go-llama/cache/schema"
 )
 
 // Source is what parseSource returns, for the tests
@@ -48,4 +52,9 @@ func Response(path, url string, offset int64, status int, etag string) error {
 	defer f.Close()
 	d := &download{f: f, url: url, offset: offset}
 	return d.response(&http.Response{StatusCode: status, Header: http.Header{"Etag": {etag}}})
+}
+
+// ReadManifest returns a model's manifest, as it's written, for the tests
+func (m *Manager) ReadManifest(path string) (*schema.Model, error) {
+	return m.readManifest(filepath.Join(m.path, filepath.FromSlash(path)))
 }

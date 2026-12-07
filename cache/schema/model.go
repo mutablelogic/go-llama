@@ -26,6 +26,7 @@ type Model struct {
 	Path         string      `json:"path" readonly:"" help:"Directory of the model, relative to the cache's directory" example:"ggml-org/Kokoro-82M-GGUF/Kokoro-82M-Q8_0"`
 	Repo         string      `json:"repo,omitempty" readonly:"" help:"Repository the model is from" example:"ggml-org/Kokoro-82M-GGUF"`
 	Family       string      `json:"family,omitempty" readonly:"" help:"Family of the model, which is its base name, from the model's metadata" example:"Kokoro"`
+	Engine       Engine      `json:"engine,omitempty" readonly:"" help:"Engine which runs the model" enum:"llamacpp,llamatts,whisper,parakeet" example:"llamatts"`
 	Status       ModelStatus `json:"status,omitempty" readonly:"" help:"Whether the model is available to download, in the cache, or loaded" enum:"available,cached,loaded"`
 	Capabilities []string    `json:"capabilities,omitempty" readonly:"" help:"What the model can do, such as chat, embedding, transcribe or speech"`
 	Variant      string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
@@ -48,6 +49,9 @@ type FileType string
 // loaded
 type ModelStatus string
 
+// Engine is what runs a model: which of the bindings loads it
+type Engine string
+
 ///////////////////////////////////////////////////////////////////////////////
 // GLOBALS
 
@@ -56,6 +60,13 @@ const (
 	FileMMProj FileType = "mmproj" // Multimodal projector, for audio or image input, and text to speech
 	FileVoice  FileType = "voice"  // Voice for text to speech, such as a speaker reference
 	FileVAD    FileType = "vad"    // Voice activity detection model, for speech to text
+)
+
+const (
+	EngineLlamaCpp Engine = "llamacpp" // llama.cpp: chat, vision and embedding models
+	EngineLlamaTTS Engine = "llamatts" // llama.cpp's text to speech, with a model and its mmproj
+	EngineWhisper  Engine = "whisper"  // whisper.cpp: speech to text, and voice activity detection
+	EngineParakeet Engine = "parakeet" // whisper.cpp's parakeet: speech to text
 )
 
 const (

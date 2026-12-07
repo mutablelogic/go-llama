@@ -24,12 +24,12 @@ type modelFile struct {
 
 // resolve returns the directory of the model to load, and its files, with
 // its model first: those of the common model at the path, or with a file at
-// the URL, or else the file at the URL, which is a model. Returns
-// ErrNotFound when it's a path which isn't a common model's.
-func resolve(name string) (string, []modelFile, error) {
+// the URL, which it returns too, or else the file at the URL, which is a
+// model. Returns ErrNotFound when it's a path which isn't a common model's.
+func resolve(name string) (string, []modelFile, *schema.Model, error) {
 	common, err := commonModels()
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 
 	// The path of a common model
@@ -39,13 +39,13 @@ func resolve(name string) (string, []modelFile, error) {
 				return commonFiles(model)
 			}
 		}
-		return "", nil, llama.ErrNotFound.Withf("not a common model: %q", name)
+		return "", nil, nil, llama.ErrNotFound.Withf("not a common model: %q", name)
 	}
 
 	// The URL of a common model's file, or of another file
 	src, err := parseSource(name)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	for _, model := range common {
 		for _, file := range model.Files {
@@ -54,20 +54,21 @@ func resolve(name string) (string, []modelFile, error) {
 			}
 		}
 	}
-	return src.path(), []modelFile{{src: src, kind: schema.FileModel}}, nil
+	return src.path(), []modelFile{{src: src, kind: schema.FileModel}}, nil, nil
 }
 
-// commonFiles returns the directory of a common model, and its files
-func commonFiles(model *schema.Model) (string, []modelFile, error) {
+// commonFiles returns the directory of a common model, its files, and the
+// model
+func commonFiles(model *schema.Model) (string, []modelFile, *schema.Model, error) {
 	files := make([]modelFile, 0, len(model.Files))
 	for _, file := range model.Files {
 		src, err := parseSource(file.URL)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		files = append(files, modelFile{src: src, kind: file.Type})
 	}
-	return model.Path, files, nil
+	return model.Path, files, model, nil
 }
 
 // catalogue returns the common models in docs/models.json, keyed by their
@@ -99,11 +100,14 @@ func commonModels() ([]*schema.Model, error) {
 }
 
 // fromCatalogue sets a common model's path, repository, variant, status and
-// file names from its files' URLs
+// file names from its files' URLs. Each common model has an engine and at
+// least one file.
 func fromCatalogue(model *schema.Model) error {
 	model.Status = schema.ModelAvailable
 	if len(model.Files) == 0 {
 		return llama.ErrInvalidModel.Withf("%s: no files", model.Family)
+	} else if model.Engine == "" {
+		return llama.ErrInvalidModel.Withf("%s: no engine", model.Family)
 	}
 	for i := range model.Files {
 		src, err := parseSource(model.Files[i].URL)

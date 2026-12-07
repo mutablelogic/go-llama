@@ -51,7 +51,7 @@ func (m *Manager) LoadModel(ctx context.Context, name string, fn ProgressFn) (_ 
 	defer func() { endSpan(err) }()
 
 	// The model's directory, and its files
-	path, files, err := resolve(name)
+	path, files, common, err := resolve(name)
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +78,9 @@ func (m *Manager) LoadModel(ctx context.Context, name string, fn ProgressFn) (_ 
 			CreatedAt: time.Now().UTC().Truncate(time.Second),
 		}
 	}
+	if common != nil {
+		model.Engine = common.Engine
+	}
 	model.Path, model.Status = path, ""
 
 	// Download the files which aren't in the cache, refusing to replace one
@@ -94,8 +97,14 @@ func (m *Manager) LoadModel(ctx context.Context, name string, fn ProgressFn) (_ 
 			return nil, err
 		}
 		model.Files = append(model.Files, schema.ModelFile{Name: file.src.file, Size: size, Type: file.kind, URL: file.src.url.String()})
-		if model.Family == "" && file.kind == schema.FileModel {
-			model.Family = ggufFamily(filepath.Join(dir, file.src.file))
+		if file.kind == schema.FileModel {
+			family, isGGUF := ggufFamily(filepath.Join(dir, file.src.file))
+			if model.Family == "" {
+				model.Family = family
+			}
+			if model.Engine == "" {
+				model.Engine = detectEngine(isGGUF)
+			}
 		}
 		if err := m.writeManifest(dir, model); err != nil {
 			return nil, err
@@ -273,11 +282,14 @@ func (m *Manager) readManifest(dir string) (*schema.Model, error) {
 }
 
 // withCommon sets a cached model's description and capabilities from the
-// common model, when it's one and they aren't set, and its family, which is
-// the common model's rather than the one in its file
+// common model, when it's one and they aren't set, and its family and
+// engine, which are the common model's rather than those from its file
 func withCommon(model, common *schema.Model) {
 	if common == nil {
 		return
+	}
+	if common.Engine != "" {
+		model.Engine = common.Engine
 	}
 	if model.Description == "" {
 		model.Description = common.Description
@@ -296,6 +308,9 @@ func matchModel(model *schema.Model, req schema.ModelListRequest) bool {
 		return false
 	}
 	if req.Family != "" && !strings.EqualFold(model.Family, req.Family) {
+		return false
+	}
+	if req.Engine != "" && model.Engine != req.Engine {
 		return false
 	}
 	if req.Capability != "" && !slices.Contains(model.Capabilities, req.Capability) {
