@@ -89,3 +89,16 @@ func (m Model) String() string {
 func (f ModelFile) String() string {
 	return types.Stringify(f)
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// PUBLIC METHODS
+
+// File returns the model's first file of the type, or nil when it hasn't one
+func (m *Model) File(t FileType) *ModelFile {
+	for i := range m.Files {
+		if m.Files[i].Type == t {
+			return &m.Files[i]
+		}
+	}
+	return nil
+}
