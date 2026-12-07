@@ -169,11 +169,13 @@ func (s speaker) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.
 }
 
 // Silence speaks the number of samples of silence, at the sample rate, in
-// one channel, as a Speak function
+// one channel, to the audio function, when it isn't nil, as a Speak function
 func Silence(samples, sampleRate int) SpeakFn {
 	return func(_ context.Context, _ llama.SpeakRequest, _ *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
-		if err := fn(make([]float32, samples), sampleRate, 1); err != nil {
-			return llama.SpeakResult{}, err
+		if fn != nil {
+			if err := fn(make([]float32, samples), sampleRate, 1); err != nil {
+				return llama.SpeakResult{}, err
+			}
 		}
 		return llama.SpeakResult{SampleRate: sampleRate, Channels: 1, Samples: uint64(samples), Duration: float64(samples) / float64(sampleRate)}, nil
 	}
