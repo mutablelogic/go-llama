@@ -1,5 +1,5 @@
-// Package schema has the cache's models: what each is, where it is in the
-// cache, its files, and what can be changed about it
+// Package schema has the cache's models and voices: what each is, where it
+// is in the cache, its files, and what can be changed about it
 package schema
 
 import (

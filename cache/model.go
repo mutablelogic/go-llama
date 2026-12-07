@@ -175,7 +175,7 @@ func (m *Manager) DeleteModel(ctx context.Context, path string) (_ *schema.Model
 	// Remove the manifest first, so the model isn't listed as it's removed,
 	// then its files, and any partial downloads of them
 	dir := filepath.Join(m.path, filepath.FromSlash(model.Path))
-	if err := m.removeManifest(dir); err != nil {
+	if err := m.removeFile(filepath.Join(dir, manifestFile)); err != nil {
 		return nil, err
 	}
 	var result error
@@ -323,7 +323,7 @@ func (m *Manager) readManifests() ([]*schema.Model, error) {
 			return err
 		}
 		if d.IsDir() {
-			if path != m.path && strings.HasPrefix(d.Name(), ".") {
+			if path != m.path && (strings.HasPrefix(d.Name(), ".") || (filepath.Dir(path) == m.path && strings.EqualFold(d.Name(), voicesDir))) {
 				return fs.SkipDir
 			}
 			return nil
@@ -346,11 +346,11 @@ func (m *Manager) writeManifest(dir string, model *schema.Model) error {
 	return writeJSON(filepath.Join(dir, manifestFile), model)
 }
 
-// removeManifest removes the manifest from the model's directory
-func (m *Manager) removeManifest(dir string) error {
+// removeFile removes a file, such as a manifest, holding the manager's lock
+func (m *Manager) removeFile(path string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return os.Remove(filepath.Join(dir, manifestFile))
+	return os.Remove(path)
 }
 
 // removeEmpty removes the directory, and its parents, while they're empty,
@@ -382,11 +382,17 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
+	return writeFile(path, append(data, '\n'))
+}
+
+// writeFile writes the data to a file, replacing it once it's written, so
+// it's never read part written
+func writeFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(data, '\n')); err != nil {
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		os.Remove(f.Name())
 		return err
