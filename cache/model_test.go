@@ -886,3 +886,12 @@ func Test_DownloadModel_017(t *testing.T) {
 		})
 	}
 }
+
+func Test_ListModels_005(t *testing.T) {
+	// A status or engine which isn't one isn't valid
+	manager := newManager(t)
+	for _, req := range []schema.ModelListRequest{{Status: "lost"}, {Engine: "onnx"}} {
+		_, err := manager.ListModels(context.Background(), req)
+		assert.ErrorIs(t, err, llama.ErrInvalidArgument, req.String())
+	}
+}

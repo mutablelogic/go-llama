@@ -234,6 +234,18 @@ func (m *Manager) ListModels(ctx context.Context, req schema.ModelListRequest) (
 	)
 	defer func() { endSpan(err) }()
 
+	// The filters, which must be valid
+	switch req.Status {
+	case "", schema.ModelAvailable, schema.ModelCached, schema.ModelLoaded:
+	default:
+		return nil, llama.ErrInvalidArgument.Withf("invalid status: %q", req.Status)
+	}
+	switch req.Engine {
+	case "", schema.EngineLlamaCpp, schema.EngineLlamaTTS, schema.EngineWhisper, schema.EngineParakeet:
+	default:
+		return nil, llama.ErrInvalidArgument.Withf("invalid engine: %q", req.Engine)
+	}
+
 	// The common models
 	common, err := catalogue()
 	if err != nil {
