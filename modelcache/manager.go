@@ -5,7 +5,6 @@ package modelcache
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -28,19 +27,11 @@ type Manager struct {
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// GLOBALS
-
-// DefaultDir is the directory of the models in the user's cache directory,
-// when New isn't given one
-const DefaultDir = "go-llama/models"
-
-///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-// New returns a manager of the models in the directory at path, which is
-// made when it doesn't exist. An empty path is DefaultDir in the user's
-// cache directory. Returns ErrInvalidArgument when an option isn't valid, or
-// the path isn't a directory.
+// New returns a manager of the models in the directory at path, which must
+// exist and be writable. Returns ErrInvalidArgument when there's no path, it
+// isn't a writable directory, or an option isn't valid.
 func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) {
 	var o opt
 	if err := o.apply(opts); err != nil {
@@ -51,25 +42,23 @@ func New(ctx context.Context, path string, opts ...Opt) (_ *Manager, err error) 
 	)
 	defer func() { endSpan(err) }()
 
-	// The directory, made if it doesn't exist
+	// The directory, which must be writable
 	if path == "" {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			return nil, err
-		}
-		path = filepath.Join(dir, DefaultDir)
+		return nil, llama.ErrInvalidArgument.With("missing models directory")
 	}
 	if path, err = filepath.Abs(path); err != nil {
 		return nil, err
 	}
-	if info, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
+	if info, err := os.Stat(path); err != nil {
+		return nil, llama.ErrInvalidArgument.Withf("models directory: %v", err)
 	} else if !info.IsDir() {
 		return nil, llama.ErrInvalidArgument.Withf("not a directory: %q", path)
+	}
+	if f, err := os.CreateTemp(path, ".write-test-*"); err != nil {
+		return nil, llama.ErrInvalidArgument.Withf("models directory isn't writable: %v", err)
+	} else {
+		f.Close()
+		os.Remove(f.Name())
 	}
 
 	return &Manager{path: path, tracer: o.tracer}, nil

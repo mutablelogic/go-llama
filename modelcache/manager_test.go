@@ -13,24 +13,27 @@ import (
 )
 
 func Test_Manager_001(t *testing.T) {
-	// A directory which doesn't exist is made
+	// A writable directory
 	assert := assert.New(t)
-	path := filepath.Join(t.TempDir(), "a", "b")
+	path := t.TempDir()
 	manager, err := modelcache.New(context.Background(), path)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
 	defer manager.Close()
 	assert.Equal(path, manager.Path())
-	info, err := os.Stat(path)
+
+	// Nothing is left behind by the check it's writable
+	entries, err := os.ReadDir(path)
 	assert.NoError(err)
-	assert.True(info.IsDir())
+	assert.Empty(entries)
 }
 
 func Test_Manager_002(t *testing.T) {
 	// A relative path is made absolute
 	assert := assert.New(t)
 	t.Chdir(t.TempDir())
+	assert.NoError(os.Mkdir("models", 0o755))
 	manager, err := modelcache.New(context.Background(), "models")
 	if !assert.NoError(err) {
 		t.FailNow()
@@ -41,27 +44,25 @@ func Test_Manager_002(t *testing.T) {
 }
 
 func Test_Manager_003(t *testing.T) {
-	// An empty path is the default directory in the user's cache directory
+	// No path, a path which doesn't exist, and a file are errors
 	assert := assert.New(t)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // Linux
-	t.Setenv("HOME", t.TempDir())           // macOS
-	dir, err := os.UserCacheDir()
-	if !assert.NoError(err) {
-		t.FailNow()
+	file := filepath.Join(t.TempDir(), "file")
+	assert.NoError(os.WriteFile(file, nil, 0o644))
+	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing"), file} {
+		_, err := modelcache.New(context.Background(), path)
+		assert.ErrorIs(err, llama.ErrInvalidArgument, path)
 	}
-	manager, err := modelcache.New(context.Background(), "")
-	if !assert.NoError(err) {
-		t.FailNow()
-	}
-	defer manager.Close()
-	assert.Equal(filepath.Join(dir, modelcache.DefaultDir), manager.Path())
 }
 
 func Test_Manager_004(t *testing.T) {
-	// A file isn't a directory
+	// A directory which isn't writable is an error
 	assert := assert.New(t)
-	path := filepath.Join(t.TempDir(), "file")
-	assert.NoError(os.WriteFile(path, nil, 0o644))
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to any directory")
+	}
+	path := t.TempDir()
+	assert.NoError(os.Chmod(path, 0o555))
+	t.Cleanup(func() { os.Chmod(path, 0o755) })
 	_, err := modelcache.New(context.Background(), path)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 }
