@@ -31,10 +31,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # The tag is checked as a Docker tag, with room for the longest
+      # suffix, "-jetson-arm64", within Docker's 128 characters
       - id: var
+        env:
+          TAG: ${{ inputs.tag }}
         run: |
-          if [ -n "${{ inputs.tag }}" ]; then V="${{ inputs.tag }}"; else V="$(git describe --tags --always)"; fi
-          echo "version=${V#v}" >> "$GITHUB_OUTPUT"
+          if [ -n "${TAG}" ]; then V="${TAG}"; else V="$(git describe --tags --always)"; fi
+          V="${V#v}"
+          if ! printf '%s' "${V}" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,114}$'; then
+            echo "Not a Docker tag: ${V}" >&2; exit 1
+          fi
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.platform }}/${{ matrix.arch }}
@@ -68,12 +76,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build and push
+        env:
+          VERSION: ${{ needs.var.outputs.version }}
         run: |
           make docker-push \
             PLATFORM=${{ matrix.platform }} \
             ARCH=${{ matrix.arch }} \
-            VERSION=${{ needs.var.outputs.version }} \
-            DOCKER_REGISTRY=${DOCKER_REGISTRY}
+            VERSION="${VERSION}" \
+            DOCKER_REGISTRY="${DOCKER_REGISTRY}"
 
   manifest:
     name: Manifest
@@ -89,8 +99,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Create manifests
+        env:
+          V: ${{ needs.var.outputs.version }}
         run: |
           I="${DOCKER_REGISTRY}/gollama"
-          V="${{ needs.var.outputs.version }}"
           docker buildx imagetools create -t "$I:$V" -t "$I:latest" "$I:$V-amd64" "$I:$V-arm64"
           docker buildx imagetools create -t "$I:$V-jetson" -t "$I:latest-jetson" "$I:$V-jetson-arm64"
