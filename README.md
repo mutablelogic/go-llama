@@ -108,7 +108,7 @@ Use `go-llama --help` or `go-llama <command> --help` for full options. Server co
   - `httpclient/` - client for the server API
   - `httphandler/` - HTTP handlers and routing
   - `schema/` - API types
-- `sys/llamacpp` contains native bindings to llama.cpp
+- `sys/llamacpp` contains native bindings to llama.cpp, including text to speech (`Speech`, through libmtmd)
 - `sys/gguf` contains GGUF parsing helpers
 - `sys/whisper` contains native bindings to whisper.cpp
 - `sys/parakeet` contains native bindings to whisper.cpp's Parakeet TDT models
@@ -141,7 +141,8 @@ ggml, llama.cpp and whisper.cpp are built as shared libraries, which the binary 
 * Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
 
 Run the tests with `make test`. The whisper and parakeet tests download models (the Parakeet one,
-356 MB, is cached in the user cache directory); `TEST_FLAGS=-short` skips the Parakeet download.
+356 MB, and Soprano for text to speech, 146 MB, are cached in the user cache directory);
+`TEST_FLAGS=-short` skips those downloads.
 
 ## Contributing & License
 
