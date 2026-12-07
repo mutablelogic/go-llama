@@ -3,8 +3,11 @@ package inference_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
+	"uuid"
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
@@ -13,6 +16,7 @@ import (
 	test "github.com/mutablelogic/go-llama/cache/test"
 	inference "github.com/mutablelogic/go-llama/inference"
 	task "github.com/mutablelogic/go-llama/task"
+	taskschema "github.com/mutablelogic/go-llama/task/schema"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )
@@ -54,9 +58,9 @@ func (s speaker) Speak(_ context.Context, _ llama.SpeakRequest, clip *llama.Voic
 
 // newManager returns a running manager with the engine, and a model of
 // it, which runs until the test ends
-func newManager(t *testing.T, e *engine) (*inference.Manager, *task.Manager, string) {
+func newManager(t *testing.T, e *engine, opts ...inference.Opt) (*inference.Manager, *task.Manager, string) {
 	t.Helper()
-	m, err := inference.New(test.NewManager(t, cache.WithEngine(e)))
+	m, err := inference.New(test.NewManager(t, cache.WithEngine(e)), opts...)
 	require.NoError(t, err)
 	srv := test.NewFileServer(t, test.Model)
 	model, err := m.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
@@ -162,4 +166,97 @@ func Test_SpeakTask_003(t *testing.T) {
 	require.NoError(t, err)
 	_, err = tasks.Do(context.Background(), speak)
 	assert.ErrorIs(err, llama.ErrInvalidArgument, "doesn't speak")
+}
+
+func Test_SpeakTask_004(t *testing.T) {
+	// A task which speaks to a file writes a WAV file, which is its audio
+	// once it's done, until it's removed, when the file is deleted
+	assert := assert.New(t)
+	dir := filepath.Join(t.TempDir(), "audio")
+	e := &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}, speaks: true}
+	m, tasks, path := newManager(t, e, inference.WithDir(dir))
+	_, err := m.SpeakFileTask(llama.SpeakRequest{Model: path})
+	assert.ErrorIs(err, llama.ErrInvalidArgument, "no text")
+
+	// It's running, so it has no audio yet
+	speaking, release := make(chan struct{}), make(chan struct{})
+	e.onSpeak = func(*llama.VoiceClip) error {
+		close(speaking)
+		<-release
+		return nil
+	}
+	speak, err := m.SpeakFileTask(llama.SpeakRequest{Model: path, Text: "hello"})
+	require.NoError(t, err)
+	added, err := tasks.Add(context.Background(), speak)
+	require.NoError(t, err)
+	<-speaking
+	_, err = m.Audio(added.ID)
+	assert.ErrorIs(err, llama.ErrConflict, "running")
+	close(release)
+	done, err := tasks.Wait(context.Background(), added.ID)
+	require.NoError(t, err)
+	assert.Equal(taskschema.StateDone, done.State)
+
+	// Its result is shown as a SpeakResult, without the file's path
+	want, err := json.Marshal(llama.SpeakResult{SampleRate: 1000, Channels: 1, Samples: 200, Duration: 0.2})
+	require.NoError(t, err)
+	got, err := json.Marshal(done.Result)
+	require.NoError(t, err)
+	assert.JSONEq(string(want), string(got))
+
+	// Its audio is a WAV file of the samples, in the directory
+	audio, err := m.Audio(added.ID)
+	require.NoError(t, err)
+	assert.Equal(dir, filepath.Dir(audio))
+	data, err := os.ReadFile(audio)
+	require.NoError(t, err)
+	assert.Equal("RIFF", string(data[:4]))
+	assert.Len(data, 44+200*2)
+
+	// Removing the task deletes the file
+	_, err = tasks.Remove(added.ID)
+	require.NoError(t, err)
+	_, err = os.Stat(audio)
+	assert.ErrorIs(err, os.ErrNotExist)
+	_, err = m.Audio(added.ID)
+	assert.ErrorIs(err, llama.ErrNotFound)
+	_, err = m.Audio(uuid.New())
+	assert.ErrorIs(err, llama.ErrNotFound)
+}
+
+func Test_SpeakTask_005(t *testing.T) {
+	// A task which fails to speak to a file leaves no file, and has no
+	// audio, and nor has a task which doesn't speak to a file
+	assert := assert.New(t)
+	dir := t.TempDir()
+	e := &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}, speaks: true}
+	m, tasks, path := newManager(t, e, inference.WithDir(dir))
+	e.onSpeak = func(*llama.VoiceClip) error { return llama.ErrConflict.With("stop") }
+	for _, req := range []llama.SpeakRequest{{Model: path}, {Model: "org/repo/missing"}} {
+		req.Text = "hello"
+		speak, err := m.SpeakFileTask(req)
+		require.NoError(t, err)
+		added, err := tasks.Add(context.Background(), speak)
+		require.NoError(t, err)
+		done, err := tasks.Wait(context.Background(), added.ID)
+		require.NoError(t, err)
+		assert.Equal(taskschema.StateError, done.State, req.Model)
+		_, err = m.Audio(added.ID)
+		assert.ErrorIs(err, llama.ErrNotFound, req.Model)
+	}
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(files)
+
+	e.onSpeak = nil
+	speak, err := m.SpeakTask(llama.SpeakRequest{Model: path, Text: "hello"}, nil)
+	require.NoError(t, err)
+	added, err := tasks.Add(context.Background(), speak)
+	require.NoError(t, err)
+	_, err = tasks.Wait(context.Background(), added.ID)
+	require.NoError(t, err)
+	_, err = m.Audio(added.ID)
+	assert.ErrorIs(err, llama.ErrNotFound, "not to a file")
+	_, err = inference.New(test.NewManager(t), inference.WithDir(""))
+	assert.ErrorIs(err, llama.ErrInvalidArgument, "no directory")
 }

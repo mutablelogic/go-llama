@@ -1,7 +1,11 @@
 package inference
 
 import (
+	"os"
+	"path/filepath"
+
 	// Packages
+	llama "github.com/mutablelogic/go-llama"
 	task "github.com/mutablelogic/go-llama/task"
 	trace "go.opentelemetry.io/otel/trace"
 )
@@ -13,6 +17,7 @@ import (
 type Opt func(*opt) error
 
 type opt struct {
+	dir   string
 	tasks []task.Opt
 }
 
@@ -20,6 +25,7 @@ type opt struct {
 // LIFECYCLE
 
 func (o *opt) apply(opts []Opt) error {
+	o.dir = filepath.Join(os.TempDir(), "go-llama")
 	for _, fn := range opts {
 		if err := fn(o); err != nil {
 			return err
@@ -30,6 +36,19 @@ func (o *opt) apply(opts []Opt) error {
 
 ///////////////////////////////////////////////////////////////////////////////
 // OPTIONS
+
+// WithDir sets the directory of the files which tasks make, such as audio,
+// which is made when it's needed, rather than a go-llama directory in the
+// system's temporary directory
+func WithDir(dir string) Opt {
+	return func(o *opt) error {
+		if dir == "" {
+			return llama.ErrInvalidArgument.With("no directory")
+		}
+		o.dir = dir
+		return nil
+	}
+}
 
 // WithConcurrency sets how many tasks run at once, which is at least one,
 // or task.DefaultConcurrency

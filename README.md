@@ -29,6 +29,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `task` queues tasks, such as transcriptions, and runs them in a pool of a number at once
 - `task/httphandler` is the task manager's HTTP API: list, get, cancel and delete tasks
 - `inference` makes tasks of requests, such as speaking text, which run the cache's models
+- `inference/httphandler` is its HTTP API, with the task manager's: speak text, and get the audio
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
 ### Building

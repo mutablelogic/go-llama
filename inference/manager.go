@@ -18,6 +18,7 @@ import (
 type Manager struct {
 	*cache.Manager
 	tasks *task.Manager
+	dir   string // of the files which tasks make
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -36,7 +37,7 @@ func New(cache *cache.Manager, opts ...Opt) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Manager: cache, tasks: tasks}, nil
+	return &Manager{Manager: cache, tasks: tasks, dir: o.dir}, nil
 }
 
 ///////////////////////////////////////////////////////////////////////////////
