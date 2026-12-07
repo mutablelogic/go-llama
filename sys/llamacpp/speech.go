@@ -304,6 +304,7 @@ func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, tex
 	cVoice := C.CString(voice)
 	defer C.free(unsafe.Pointer(cVoice))
 	var frames C.int32_t
+	lctx.forget() // generation clears the memory
 	ret := C.llama_go_speech_generate(s.handle, lctx.handle, sampler.handle, C.llama_go_speech_gen_params{
 		text:         cText,
 		lang:         cLang,
