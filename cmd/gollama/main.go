@@ -23,10 +23,16 @@ func main() {
 	}
 }
 
-// formatError returns an error response's reason and code, or the error's
-// text and -1 for any other error
+// formatError returns an error response's reason and code, as a value or a
+// pointer, or the error's text and -1 for any other error
 func formatError(err error) (string, int) {
-	if response, ok := errors.AsType[httpresponse.ErrResponse](err); ok {
+	var response *httpresponse.ErrResponse
+	if value, ok := errors.AsType[httpresponse.ErrResponse](err); ok {
+		response = &value
+	} else if pointer, ok := errors.AsType[*httpresponse.ErrResponse](err); ok {
+		response = pointer
+	}
+	if response != nil {
 		if reason := strings.TrimSpace(response.Reason); reason != "" {
 			return reason, response.Code
 		}
