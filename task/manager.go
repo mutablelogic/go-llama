@@ -24,17 +24,14 @@ import (
 type Manager struct {
 	opt
 
-	// mu guards everything below, and the entries, and events are sent
-	// while it's held, so each task's events arrive in order
-	mu      sync.Mutex
-	cond    *sync.Cond // signalled when a task is queued, or the manager closes
-	state   state
-	runCtx  context.Context
-	stopped chan struct{} // closed once Run returns
-	tasks   map[uuid.UUID]*entry
-	order   []uuid.UUID // the tasks, in the order they were added
-	queue   []*entry    // the queued tasks, in the order they were added
-	subs    map[*subscriber]struct{}
+	// mu guards everything below, and the entries
+	mu     sync.Mutex
+	cond   *sync.Cond // signalled when a task is queued, or the manager closes
+	state  state
+	runCtx context.Context
+	tasks  map[uuid.UUID]*entry
+	order  []uuid.UUID // the tasks, in the order they were added
+	queue  []*entry    // the queued tasks, in the order they were added
 }
 
 // entry is a task, and what the manager knows of it
@@ -45,11 +42,6 @@ type entry struct {
 	cancel    context.CancelFunc // cancels the task, while it runs
 	cancelled bool               // the task was cancelled while it ran
 	done      chan struct{}      // closed once the task finishes
-}
-
-// subscriber is a function which is called with each event
-type subscriber struct {
-	fn func(schema.Event)
 }
 
 type state int
@@ -67,9 +59,7 @@ const (
 // once Run does
 func New(opts ...Opt) (*Manager, error) {
 	m := &Manager{
-		stopped: make(chan struct{}),
-		tasks:   make(map[uuid.UUID]*entry),
-		subs:    make(map[*subscriber]struct{}),
+		tasks: make(map[uuid.UUID]*entry),
 	}
 	if err := m.apply(opts); err != nil {
 		return nil, err
@@ -109,7 +99,6 @@ func (m *Manager) Add(ctx context.Context, task Task) (_ *schema.Task, err error
 	m.tasks[e.status.ID] = e
 	m.order = append(m.order, e.status.ID)
 	m.queue = append(m.queue, e)
-	m.emit(schema.EventQueued, e)
 	m.cond.Signal()
 	return e.snapshot(), nil
 }
@@ -201,43 +190,20 @@ func (m *Manager) Remove(id uuid.UUID) (*schema.Task, error) {
 	}
 	delete(m.tasks, id)
 	m.order = slices.DeleteFunc(m.order, func(other uuid.UUID) bool { return other == id })
-	m.emit(schema.EventRemoved, e)
 	return e.snapshot(), nil
-}
-
-// Subscribe calls the function with each event, until the context is done,
-// or the manager stops running. The function is called while the manager
-// is locked, so it mustn't block, or call the manager.
-func (m *Manager) Subscribe(ctx context.Context, fn func(schema.Event)) error {
-	sub := &subscriber{fn: fn}
-	m.mu.Lock()
-	m.subs[sub] = struct{}{}
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.subs, sub)
-		m.mu.Unlock()
-	}()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-m.stopped:
-		return nil
-	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PRIVATE METHODS
 
-// update changes the task, while it runs, and sends the event
-func (m *Manager) update(e *entry, name schema.EventName, fn func(*schema.Task)) {
+// update changes the task, while it runs
+func (m *Manager) update(e *entry, fn func(*schema.Task)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if e.status.State != schema.StateRunning {
 		return
 	}
 	fn(&e.status)
-	m.emit(name, e)
 }
 
 // finish sets how the task finished, which the caller holds the lock for
@@ -248,19 +214,6 @@ func (m *Manager) finish(e *entry, state schema.State, err error) {
 		e.status.Error = err.Error()
 	}
 	close(e.done)
-	m.emit(schema.EventFinished, e)
-}
-
-// emit sends the event to each subscriber, which the caller holds the lock
-// for
-func (m *Manager) emit(name schema.EventName, e *entry) {
-	if len(m.subs) == 0 {
-		return
-	}
-	event := schema.Event{Name: name, Task: *e.snapshot()}
-	for sub := range m.subs {
-		sub.fn(event)
-	}
 }
 
 // entry returns the task, or ErrNotFound, which the caller holds the lock

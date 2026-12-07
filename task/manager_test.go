@@ -275,49 +275,6 @@ func Test_Manager_006(t *testing.T) {
 	assert.ErrorIs(err, llama.ErrConflict)
 }
 
-func Test_Manager_007(t *testing.T) {
-	// A task's events arrive in order, until the subscription ends
-	assert := assert.New(t)
-	m, stop := newManager(t)
-	var mu sync.Mutex
-	var events []schema.EventName
-	subscribed := make(chan error, 1)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		subscribed <- m.Subscribe(ctx, func(event schema.Event) {
-			mu.Lock()
-			defer mu.Unlock()
-			events = append(events, event.Name)
-		})
-	}()
-	time.Sleep(10 * tick)
-
-	added, err := m.Add(context.Background(), testTask{kind: "events", run: func(ctx task.Context) error {
-		ctx.Progress(1, 1)
-		ctx.Result(true)
-		return nil
-	}})
-	require.NoError(t, err)
-	_, err = m.Wait(context.Background(), added.ID)
-	require.NoError(t, err)
-	_, err = m.Remove(added.ID)
-	require.NoError(t, err)
-
-	mu.Lock()
-	assert.Equal([]schema.EventName{schema.EventQueued, schema.EventStarted, schema.EventProgress, schema.EventResult, schema.EventFinished, schema.EventRemoved}, events)
-	mu.Unlock()
-
-	// The subscription ends when the manager stops
-	require.NoError(t, stop())
-	select {
-	case err := <-subscribed:
-		assert.NoError(err)
-	case <-time.After(timeout):
-		t.Fatal("the subscription didn't end")
-	}
-}
-
 // closed returns a closed channel
 func closed() chan struct{} {
 	ch := make(chan struct{})

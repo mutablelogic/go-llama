@@ -57,7 +57,6 @@ func (m *Manager) Run(ctx context.Context, logger *slog.Logger) error {
 	m.cond.Broadcast()
 	m.mu.Unlock()
 	workers.Wait()
-	close(m.stopped)
 	return nil
 }
 
@@ -83,7 +82,6 @@ func (m *Manager) worker(logger *slog.Logger) {
 		e.cancel = cancel
 		e.status.State = schema.StateRunning
 		e.status.StartedAt = time.Now().UTC()
-		m.emit(schema.EventStarted, e)
 		m.mu.Unlock()
 
 		m.run(ctx, e, logger)
@@ -140,12 +138,12 @@ func (m *Manager) runTask(ctx context.Context, e *entry) (err error) {
 	return e.task.Run(Context{
 		Context: ctx,
 		Progress: func(current, total uint64) {
-			m.update(e, schema.EventProgress, func(status *schema.Task) {
+			m.update(e, func(status *schema.Task) {
 				status.Progress = &schema.Progress{Current: current, Total: total}
 			})
 		},
 		Result: func(result any) {
-			m.update(e, schema.EventResult, func(status *schema.Task) {
+			m.update(e, func(status *schema.Task) {
 				status.Result = result
 			})
 		},
