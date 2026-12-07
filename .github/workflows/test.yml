@@ -12,9 +12,10 @@ permissions:
   contents: read
 
 # A pull request's run is cancelled when it's pushed to again, as only its
-# latest commit is merged, but each push to main is tested
+# latest commit is merged, but each push to main is tested: its group is its
+# commit, as a group keeps one pending run, and replaces it with the next
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

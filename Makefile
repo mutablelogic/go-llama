@@ -37,20 +37,25 @@ libs: submodule
 	@$(MAKE) -C $(CUDAML) ggml llama whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-# One libs build makes every file in LIBS_PC. They are chained, so make -j
-# runs it once: each later file is only built if the first build missed it
+# One libs build makes every file in LIBS_PC. Each file depends on the one
+# before it, so make -j runs one build at a time: a file is only built when
+# the builds before it missed it
 $(firstword $(LIBS_PC)):
 	@$(MAKE) libs
 
-$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)): $(firstword $(LIBS_PC))
+$(foreach n,$(wordlist 2,$(words $(LIBS_PC)),$(shell seq $(words $(LIBS_PC)))),$(eval $(word $(n),$(LIBS_PC)): $(word $(shell expr $(n) - 1),$(LIBS_PC))))
+
+$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)):
 	@test -f $@ || $(MAKE) libs
 
 #####################################################################
 # TEST
 
-# Vet, then run the tests. -p 1, as Metal's shared GPU state isn't safe
-# across test processes
-test: vet unit-test
+# Vet, then run the tests, from the recipe, so make -j doesn't start them
+# before vet succeeds. -p 1, as Metal's shared GPU state isn't safe across
+# test processes
+test: vet
+	@$(MAKE) unit-test
 
 vet: go-dep $(LIBS_PC)
 	@echo "Vet"
