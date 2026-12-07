@@ -23,10 +23,9 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Flags are the cache's directory, and which engines load its models. Embed
-// them with a prefix, such as "cache.".
+// Flags are the cache's directory, and which engines load its models
 type Flags struct {
-	Path     string `name:"path" env:"LLAMA_CACHE" required:"" type:"existingdir" help:"Directory of the cache's models and voices, which must be writable"`
+	Path     string `name:"path" env:"LLAMA_CACHE" type:"existingdir" help:"Directory of the cache's models and voices, which must be writable (default: the user's cache folder)"`
 	LlamaCpp bool   `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's chat, vision and embedding models"`
 	LlamaTTS bool   `name:"llamatts" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
 	Whisper  bool   `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
@@ -36,14 +35,15 @@ type Flags struct {
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
-// WithCache creates the engines which are on, and the cache, with the
+// WithCacheManager creates the engines which are on, and the cache, in the
+// directory, or the command's cache folder when there's none, with the
 // command's tracer, and its client options for the cache's downloads, such
 // as logging them when it's debugging, registers the cache's HTTP API with the
 // server, when it isn't nil, and calls the function with the cache, and the
 // command, whose context is cancelled when the cache stops running with an
 // error. The cache runs, pruning itself and unloading idle models, until the
 // function returns, and is then closed, which unloads its models.
-func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *cache.Manager) error) (result error) {
+func (flags *Flags) WithCacheManager(ctx server.Cmd, runner *cmd.RunServer, fn func(server.Cmd, *cache.Manager) error) (result error) {
 	// The engines, and the cache
 	engines, err := flags.engines(ctx)
 	if err != nil {
@@ -57,7 +57,13 @@ func (flags *Flags) WithCache(ctx server.Cmd, runner *cmd.RunServer, fn func(ser
 	for _, engine := range engines {
 		opts = append(opts, cache.WithEngine(engine))
 	}
-	manager, err := cache.New(ctx.Context(), flags.Path, opts...)
+	path := flags.Path
+	if path == "" {
+		if path, err = ctx.CacheDir(); err != nil {
+			return err
+		}
+	}
+	manager, err := cache.New(ctx.Context(), path, opts...)
 	if err != nil {
 		return err
 	}
