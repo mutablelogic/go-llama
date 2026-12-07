@@ -184,3 +184,12 @@ func cachedModel(t *testing.T, repo, name string) string {
 	require.NoError(t, os.Rename(w.Name(), path))
 	return path
 }
+
+func Test_ContextSize_001(t *testing.T) {
+	// A request's context is the model's, at most 4096 positions
+	assert := assert.New(t)
+	assert.Equal(uint32(512), llamatts.ContextSize(512))
+	assert.Equal(uint32(1024), llamatts.ContextSize(1024))
+	assert.Equal(uint32(4096), llamatts.ContextSize(32768))
+	assert.Equal(uint32(4096), llamatts.ContextSize(0), "not known")
+}
