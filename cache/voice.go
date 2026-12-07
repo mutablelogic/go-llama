@@ -15,6 +15,7 @@ import (
 	llama "github.com/mutablelogic/go-llama"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
 	llamacpp "github.com/mutablelogic/go-llama/sys/llamacpp"
+	types "github.com/mutablelogic/go-server/pkg/types"
 	attribute "go.opentelemetry.io/otel/attribute"
 )
 
@@ -48,9 +49,10 @@ const (
 
 // CreateVoice adds a voice to the cache, from a clip of someone speaking, a
 // WAV, MP3 or FLAC file of 3 to 30 seconds, which is checked as libmtmd reads
-// it, and kept as it is. Returns ErrInvalidArgument when the name isn't a
-// valid name, or the clip isn't one of these, and ErrConflict when there's a
-// voice with the name.
+// it, and kept as it is. The name is an identifier: a letter, then letters,
+// digits, underscores or hyphens, up to 64 characters in all. Returns
+// ErrInvalidArgument when the name isn't an identifier, or the clip isn't
+// one of these, and ErrConflict when there's a voice with the name.
 func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.VoiceMeta, r io.Reader) (_ *schema.Voice, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.CreateVoice",
 		attribute.String("arg.name", name),
@@ -59,8 +61,8 @@ func (m *Manager) CreateVoice(ctx context.Context, name string, meta schema.Voic
 	defer func() { endSpan(err) }()
 
 	// Read and check the clip
-	if !validName(name) {
-		return nil, llama.ErrInvalidArgument.Withf("invalid name: %q", name)
+	if !types.IsIdentifier(name) {
+		return nil, llama.ErrInvalidArgument.Withf("not an identifier: %q", name)
 	}
 	data, err := io.ReadAll(io.LimitReader(r, MaxVoiceSize+1))
 	if err != nil {
@@ -142,7 +144,7 @@ func (m *Manager) ListVoices(ctx context.Context, req schema.VoiceListRequest) (
 	}
 	voices := make([]*schema.Voice, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() || !validName(entry.Name()) {
+		if !entry.IsDir() || !types.IsIdentifier(entry.Name()) {
 			continue
 		}
 		voice, err := m.readVoice(entry.Name())
@@ -233,16 +235,16 @@ func voicePath(name string) string {
 
 // lockVoice waits for the lock on the voice, when it's a valid name
 func (m *Manager) lockVoice(ctx context.Context, name string) (func(), error) {
-	if !validName(name) {
-		return nil, llama.ErrInvalidArgument.Withf("invalid name: %q", name)
+	if !types.IsIdentifier(name) {
+		return nil, llama.ErrInvalidArgument.Withf("not an identifier: %q", name)
 	}
 	return m.locks.lock(ctx, voicePath(name))
 }
 
 // readVoice returns the voice with the name, from its manifest
 func (m *Manager) readVoice(name string) (*schema.Voice, error) {
-	if !validName(name) {
-		return nil, llama.ErrInvalidArgument.Withf("invalid name: %q", name)
+	if !types.IsIdentifier(name) {
+		return nil, llama.ErrInvalidArgument.Withf("not an identifier: %q", name)
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -252,7 +254,9 @@ func (m *Manager) readVoice(name string) (*schema.Voice, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	voice.Name = name
+	if voice.Name == "" {
+		voice.Name = name
+	}
 	return &voice, nil
 }
 

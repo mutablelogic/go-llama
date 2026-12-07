@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,6 +105,10 @@ func Test_Voice_002(t *testing.T) {
 		"hidden":    {".jfk", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
 		"slash":     {"a/b", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
 		"dots":      {"..", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
+		"digit":     {"3s", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
+		"dot":       {"a.b", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
+		"space":     {"a b", clip(t, "jfk.wav"), llama.ErrInvalidArgument},
+		"too long":  {"a" + strings.Repeat("b", 64), clip(t, "jfk.wav"), llama.ErrInvalidArgument},
 		"not audio": {"model", clip(t, "stories260K.gguf"), llama.ErrInvalidArgument},
 		"short":     {"short", silence(2 * time.Second), llama.ErrInvalidArgument},
 		"long":      {"long", silence(31 * time.Second), llama.ErrInvalidArgument},
@@ -115,10 +120,11 @@ func Test_Voice_002(t *testing.T) {
 		})
 	}
 
-	// Silence of 3 to 30 seconds is a voice, and nothing else was written
-	for _, d := range []time.Duration{3 * time.Second, 30 * time.Second} {
-		_, err := manager.CreateVoice(context.Background(), d.String(), schema.VoiceMeta{}, bytes.NewReader(silence(d)))
-		assert.NoError(t, err, d)
+	// Silence of 3 to 30 seconds is a voice, with an identifier of up to 64
+	// characters, and nothing else was written
+	for name, d := range map[string]time.Duration{"min": 3 * time.Second, "max_30-s": 30 * time.Second, "a" + strings.Repeat("b", 63): 3 * time.Second} {
+		_, err := manager.CreateVoice(context.Background(), name, schema.VoiceMeta{}, bytes.NewReader(silence(d)))
+		assert.NoError(t, err, name)
 	}
 	entries, err := os.ReadDir(filepath.Join(manager.Path(), "voices"))
 	if assert.NoError(t, err) {
@@ -126,7 +132,7 @@ func Test_Voice_002(t *testing.T) {
 		for _, entry := range entries {
 			names = append(names, entry.Name())
 		}
-		assert.Equal(t, []string{"30s", "3s", "jfk"}, names)
+		assert.Equal(t, []string{"a" + strings.Repeat("b", 63), "jfk", "max_30-s", "min"}, names)
 	}
 }
 

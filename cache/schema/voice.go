@@ -21,7 +21,7 @@ type VoiceMeta struct {
 // in its directory in the cache, with its manifest
 type Voice struct {
 	VoiceMeta
-	Name       string    `json:"name" readonly:"" help:"Name of the voice, which is its directory in the cache's voices" example:"david"`
+	Name       string    `json:"name" readonly:"" help:"Name of the voice, an identifier, which is its directory in the cache's voices" example:"david"`
 	File       string    `json:"file" readonly:"" help:"Name of the clip, in the voice's directory" example:"audio.wav"`
 	Size       int64     `json:"size" readonly:"" help:"Size of the clip, in bytes"`
 	Format     string    `json:"format" readonly:"" help:"Format of the clip" enum:"wav,mp3,flac"`
