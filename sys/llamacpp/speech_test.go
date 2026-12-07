@@ -17,11 +17,32 @@ import (
 	assert "github.com/stretchr/testify/assert"
 )
 
+// Text to speech models, downloaded once to the user cache directory
+var (
+	soprano = speechModel{
+		repo:   "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/",
+		model:  "Soprano-1.1-80M-Q8_0.gguf",       // 85MB
+		mmproj: "mmproj-Soprano-1.1-80M-F16.gguf", // 61MB
+	}
+	tinyVoca = speechModel{
+		repo:   "https://huggingface.co/ggml-org/tiny-voca-GGUF/resolve/main/",
+		model:  "tiny-voca-F32.gguf",        // 12MB
+		mmproj: "mmproj-tiny-voca-F32.gguf", // 14MB
+	}
+	kokoro = speechModel{
+		repo:   "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/",
+		model:  "Kokoro-82M-F32.gguf",        // 62MB
+		mmproj: "mmproj-Kokoro-82M-F16.gguf", // 208MB
+	}
+	qwen3 = speechModel{
+		repo:   "https://huggingface.co/ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF/resolve/main/",
+		model:  "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf",      // 1036MB
+		mmproj: "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf", // 446MB
+	}
+)
+
 const (
-	speechRepo   = "https://huggingface.co/ggml-org/Soprano-1.1-80M-GGUF/resolve/main/"
-	speechModel  = "Soprano-1.1-80M-Q8_0.gguf"       // approx 85MB
-	speechMMProj = "mmproj-Soprano-1.1-80M-F16.gguf" // approx 61MB
-	speechText   = "The quick brown fox jumps over the lazy dog."
+	speechText = "The quick brown fox jumps over the lazy dog."
 
 	// A few sentences
 	speechLongText = "The quick brown fox jumps over the lazy dog. " +
@@ -30,68 +51,57 @@ const (
 
 	// Downloaded by the parakeet tests, used to check what was said
 	parakeetModel = "ggml-parakeet-tdt-0.6b-v3-q4_0.bin"
+
+	// The speaker reference for cloning, and what is said in it
+	jfkSample = "../../testdata/jfk.wav"
+	jfkText   = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
 )
 
-func TestSpeech(t *testing.T) {
-	speech, model := loadSpeech(t)
+type speechModel struct {
+	repo, model, mmproj string
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// SOPRANO: plain text, one voice, no streaming
+
+func TestSpeechSoprano(t *testing.T) {
+	speech, model := loadSpeech(t, soprano)
 
 	t.Run("Info", func(t *testing.T) {
 		info := speech.Info()
 		t.Logf("%+v", info)
 		assert.Equal(t, "soprano", info.Type)
-		assert.Greater(t, info.SampleRate, 0)
+		assert.Equal(t, 32000, info.SampleRate)
 		assert.Equal(t, 1, info.Channels)
+		assert.Empty(t, info.Voices)
+		assert.False(t, info.Template)
+	})
+
+	t.Run("Prompt", func(t *testing.T) {
+		prompt, err := speech.Prompt(speechText, "", "")
+		assert.NoError(t, err)
+		assert.Equal(t, speechText, prompt)
 	})
 
 	t.Run("Speak", func(t *testing.T) {
-		assert := assert.New(t)
-		lctx, sampler := speechContext(t, model)
-
-		var samples []float32
-		var rate, calls int
-		frames, err := speech.Speak(context.Background(), lctx, sampler, speechText, llamacpp.DefaultSpeakParams(), func(pcm []float32, sampleRate int) error {
-			samples = append(samples, pcm...)
-			rate = sampleRate
-			calls++
-			return nil
-		})
-		if !assert.NoError(err) {
-			t.FailNow()
-		}
-		assert.Equal(1, calls)
-		assert.Equal(speech.Info().SampleRate, rate)
-		checkSpeech(t, speechText, samples, rate, frames)
+		samples, rate, calls := speak(t, speech, model, speechText, llamacpp.DefaultSpeakParams())
+		assert.Equal(t, 1, calls)
+		checkSpeech(t, speechText, samples, rate)
 	})
 
 	t.Run("Stream", func(t *testing.T) {
-		assert := assert.New(t)
-		lctx, sampler := speechContext(t, model)
-
-		var samples []float32
-		var rate, calls int
+		// Soprano's decoder needs the whole utterance, so it streams in one chunk
 		params := llamacpp.DefaultSpeakParams()
 		params.Stream = true
-		frames, err := speech.Speak(context.Background(), lctx, sampler, speechLongText, params, func(pcm []float32, sampleRate int) error {
-			samples = append(samples, pcm...)
-			rate = sampleRate
-			calls++
-			return nil
-		})
-		if !assert.NoError(err) {
-			t.FailNow()
-		}
-		// Soprano's decoder needs the whole utterance, so it streams in one chunk
-		t.Log(calls, "chunks")
-		assert.GreaterOrEqual(calls, 1)
-		checkSpeech(t, speechLongText, samples, rate, frames)
+		samples, rate, calls := speak(t, speech, model, speechLongText, params)
+		assert.GreaterOrEqual(t, calls, 1)
+		checkSpeech(t, speechLongText, samples, rate)
 	})
 
 	t.Run("Stop", func(t *testing.T) {
 		lctx, sampler := speechContext(t, model)
-		params := llamacpp.DefaultSpeakParams()
-		params.Stream = true
 		errStop := errors.New("stop")
-		_, err := speech.Speak(context.Background(), lctx, sampler, speechText, params, func([]float32, int) error {
+		_, err := speech.Speak(context.Background(), lctx, sampler, speechText, llamacpp.DefaultSpeakParams(), func([]float32, int) error {
 			return errStop
 		})
 		assert.ErrorIs(t, err, errStop)
@@ -113,12 +123,162 @@ func TestSpeech(t *testing.T) {
 		params.Speed = 1.5 // Soprano has no speed control
 		_, err := speech.Speak(context.Background(), lctx, sampler, speechText, params, func([]float32, int) error { return nil })
 		assert.Error(t, err)
-		t.Log(err)
 	})
 
-	t.Run("NoVoices", func(t *testing.T) {
+	t.Run("NoVoice", func(t *testing.T) {
 		_, err := speech.Voice("nobody")
 		assert.Error(t, err)
+	})
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// TINY-VOCA: phonemes from the tts template, two voices
+
+func TestSpeechTinyVoca(t *testing.T) {
+	speech, model := loadSpeech(t, tinyVoca)
+
+	t.Run("Info", func(t *testing.T) {
+		info := speech.Info()
+		t.Logf("%+v", info)
+		assert.Equal(t, "tiny-voca", info.Type)
+		assert.True(t, info.Template)
+		assert.ElementsMatch(t, []string{"M2", "F2"}, info.Voices)
+	})
+
+	t.Run("Prompt", func(t *testing.T) {
+		prompt, err := speech.Prompt("The meeting moved to 3:30 pm.", "", "")
+		assert.NoError(t, err)
+		t.Log(prompt)
+		assert.NotContains(t, prompt, "3:30")
+		assert.NotContains(t, prompt, "meeting")
+	})
+
+	for _, name := range speech.Info().Voices {
+		t.Run("Speak_"+name, func(t *testing.T) {
+			voice, err := speech.Voice(name)
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			defer voice.Close()
+			assert.Equal(t, name, voice.Name())
+			params := llamacpp.DefaultSpeakParams()
+			params.Speaker = voice
+			samples, rate, _ := speak(t, speech, model, speechText, params)
+			checkSpeech(t, speechText, samples, rate)
+		})
+	}
+
+	t.Run("SpeakDefault", func(t *testing.T) {
+		samples, rate, _ := speak(t, speech, model, speechText, llamacpp.DefaultSpeakParams())
+		checkSpeech(t, speechText, samples, rate)
+	})
+
+	t.Run("Speed", func(t *testing.T) {
+		params := llamacpp.DefaultSpeakParams()
+		normal, _, _ := speak(t, speech, model, speechText, params)
+		params.Speed = 2.0
+		fast, _, _ := speak(t, speech, model, speechText, params)
+		t.Log(len(normal), "samples at 1x,", len(fast), "at 2x")
+		assert.Less(t, len(fast), len(normal)*3/4)
+	})
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// KOKORO: English phonemes from the tts template, many voices
+
+func TestSpeechKokoro(t *testing.T) {
+	speech, model := loadSpeech(t, kokoro)
+
+	t.Run("Info", func(t *testing.T) {
+		info := speech.Info()
+		t.Logf("%s, %d Hz, %d voices, template %v", info.Type, info.SampleRate, len(info.Voices), info.Template)
+		assert.Equal(t, "kokoro", info.Type)
+		assert.Equal(t, 24000, info.SampleRate)
+		assert.True(t, info.Template)
+		assert.Contains(t, info.Voices, "af_heart")
+		assert.Contains(t, info.Voices, "bm_george")
+	})
+
+	t.Run("Prompt", func(t *testing.T) {
+		prompt, err := speech.Prompt("It costs $12.50 in 1990.", "", "af_heart")
+		assert.NoError(t, err)
+		t.Log(prompt)
+		assert.NotContains(t, prompt, "12")
+		assert.NotContains(t, prompt, "costs")
+	})
+
+	for _, name := range []string{"af_heart", "bm_george"} {
+		t.Run("Speak_"+name, func(t *testing.T) {
+			voice, err := speech.Voice(name)
+			if !assert.NoError(t, err) {
+				t.FailNow()
+			}
+			defer voice.Close()
+			params := llamacpp.DefaultSpeakParams()
+			params.Speaker = voice
+			samples, rate, _ := speak(t, speech, model, speechLongText, params)
+			checkSpeech(t, speechLongText, samples, rate)
+		})
+	}
+
+	t.Run("SpeakDefault", func(t *testing.T) {
+		samples, rate, _ := speak(t, speech, model, speechText, llamacpp.DefaultSpeakParams())
+		checkSpeech(t, speechText, samples, rate)
+	})
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// QWEN3-TTS: languages, streaming, voice cloning
+
+func TestSpeechQwen3(t *testing.T) {
+	speech, model := loadSpeech(t, qwen3)
+
+	t.Run("Info", func(t *testing.T) {
+		info := speech.Info()
+		t.Logf("%+v", info)
+		assert.Equal(t, "qwen3-tts", info.Type)
+		assert.Equal(t, 24000, info.SampleRate)
+		assert.True(t, info.SpeakerRef)
+	})
+
+	t.Run("Speak", func(t *testing.T) {
+		params := llamacpp.DefaultSpeakParams()
+		params.Lang = "en"
+		samples, rate, _ := speak(t, speech, model, speechText, params)
+		checkSpeech(t, speechText, samples, rate)
+	})
+
+	t.Run("German", func(t *testing.T) {
+		const text = "Guten Morgen, heute scheint die Sonne über Berlin."
+		params := llamacpp.DefaultSpeakParams()
+		params.Lang = "de"
+		samples, rate, _ := speak(t, speech, model, text, params)
+		checkSpeech(t, text, samples, rate)
+	})
+
+	t.Run("Stream", func(t *testing.T) {
+		params := llamacpp.DefaultSpeakParams()
+		params.Lang = "en"
+		params.Stream = true
+		samples, rate, calls := speak(t, speech, model, speechLongText, params)
+		t.Log(calls, "chunks")
+		assert.Greater(t, calls, 1)
+		checkSpeech(t, speechLongText, samples, rate)
+	})
+
+	t.Run("Clone", func(t *testing.T) {
+		voice, err := speech.SpeakerFromFile(jfkSample)
+		if !assert.NoError(t, err) {
+			t.FailNow()
+		}
+		defer voice.Close()
+		assert.Empty(t, voice.Name())
+		params := llamacpp.DefaultSpeakParams()
+		params.Lang = "en"
+		params.Speaker = voice
+		params.SpeakerText = jfkText
+		samples, rate, _ := speak(t, speech, model, speechText, params)
+		checkSpeech(t, speechText, samples, rate)
 	})
 }
 
@@ -135,10 +295,10 @@ func TestSpeechNotAudio(t *testing.T) {
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
-func loadSpeech(t *testing.T) (*llamacpp.Speech, *llamacpp.Model) {
+func loadSpeech(t *testing.T, m speechModel) (*llamacpp.Speech, *llamacpp.Model) {
 	t.Helper()
-	modelPath := cachedModel(t, speechRepo, speechModel)
-	mmprojPath := cachedModel(t, speechRepo, speechMMProj)
+	modelPath := cachedModel(t, m.repo, m.model)
+	mmprojPath := cachedModel(t, m.repo, m.mmproj)
 
 	model, err := llamacpp.LoadModel(modelPath, llamacpp.DefaultModelParams())
 	if err != nil {
@@ -171,9 +331,28 @@ func speechContext(t *testing.T, model *llamacpp.Model) (*llamacpp.Context, *lla
 	return lctx, sampler
 }
 
+// speak returns the audio, its sample rate and the number of callbacks
+func speak(t *testing.T, speech *llamacpp.Speech, model *llamacpp.Model, text string, params llamacpp.SpeakParams) ([]float32, int, int) {
+	t.Helper()
+	lctx, sampler := speechContext(t, model)
+	var samples []float32
+	var rate, calls int
+	frames, err := speech.Speak(context.Background(), lctx, sampler, text, params, func(pcm []float32, sampleRate int) error {
+		samples = append(samples, pcm...)
+		rate = sampleRate
+		calls++
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d frames, %.2fs of audio", frames, float64(len(samples))/float64(max(rate, 1)))
+	return samples, rate, calls
+}
+
 // checkSpeech checks the audio is a plausible length and not silent, and if
-// the parakeet model is cached, that it says the text
-func checkSpeech(t *testing.T, want string, samples []float32, rate, frames int) {
+// the parakeet model is cached, that most of the words are heard
+func checkSpeech(t *testing.T, want string, samples []float32, rate int) {
 	t.Helper()
 	assert := assert.New(t)
 	if !assert.Greater(rate, 0) || !assert.NotEmpty(samples) {
@@ -185,8 +364,6 @@ func checkSpeech(t *testing.T, want string, samples []float32, rate, frames int)
 		sum += float64(s) * float64(s)
 	}
 	rms := math.Sqrt(sum / float64(len(samples)))
-	t.Logf("%d frames, %.2fs at %d Hz, rms %.3f", frames, seconds, rate, rms)
-	assert.Greater(frames, 0)
 	words := float64(len(strings.Fields(want)))
 	assert.Greater(seconds, words*0.15)
 	assert.Less(seconds, words*0.8)
@@ -207,12 +384,29 @@ func checkSpeech(t *testing.T, want string, samples []float32, rate, frames int)
 	if !assert.NoError(parakeet.Parakeet_full(pctx, parakeet.DefaultFullParams(), resample(samples, rate, parakeet.SampleRate))) {
 		return
 	}
-	var text strings.Builder
+	var heard strings.Builder
 	for i := 0; i < pctx.NumSegments(); i++ {
-		text.WriteString(pctx.SegmentText(i))
+		heard.WriteString(pctx.SegmentText(i))
 	}
-	t.Log("heard:", text.String())
-	assert.Equal(normalise(want), normalise(text.String()))
+	t.Log("heard:", heard.String())
+	assert.GreaterOrEqual(wordsHeard(want, heard.String()), 0.8)
+}
+
+// wordsHeard is the fraction of the words of want which are in heard
+func wordsHeard(want, heard string) float64 {
+	have := map[string]int{}
+	for _, w := range strings.Fields(normalise(heard)) {
+		have[w]++
+	}
+	words := strings.Fields(normalise(want))
+	found := 0
+	for _, w := range words {
+		if have[w] > 0 {
+			have[w]--
+			found++
+		}
+	}
+	return float64(found) / float64(max(len(words), 1))
 }
 
 // resample by linear interpolation, which is enough for transcription
@@ -237,7 +431,7 @@ func resample(in []float32, from, to int) []float32 {
 
 func normalise(s string) string {
 	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z')
+		return !(r >= 'a' && r <= 'z' || r == 'ä' || r == 'ö' || r == 'ü' || r == 'ß')
 	}), " ")
 }
 

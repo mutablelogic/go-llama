@@ -27,12 +27,13 @@ typedef struct {
     const char *variant;   // weight variant, may be NULL
     int32_t n_voices;      // predefined voices
     bool speaker_ref;      // accepts a speaker reference for voice cloning
-    int32_t max_frames;    // the model's frame limit, 0 = it stops by itself
+    bool tts_template;     // renders text with the model's tts template
 } llama_go_speech_info;
 
 typedef struct {
     const char *text;         // text to speak
     const char *lang;         // language, NULL or empty for the model default
+    const char *voice;        // voice name for the tts template, NULL or empty for the default
     void *speaker;            // voice or speaker reference, may be NULL
     const char *speaker_text; // transcript of the speaker reference, may be NULL
     int32_t top_k;
@@ -62,6 +63,10 @@ const char *llama_go_speech_voice_name(void *speech, int32_t idx);
 void *llama_go_speech_voice(void *speech, const char *name);
 void *llama_go_speech_voice_from_buf(void *speech, const unsigned char *buf, size_t len);
 void llama_go_speech_voice_free(void *voice);
+
+// The prompt the model is given for text: its tts template rendered (for
+// Kokoro, phonemes), or the text. Free with free(); NULL on error.
+char *llama_go_speech_prompt(void *speech, const char *text, const char *lang, const char *voice);
 
 // Generate speech with the context (which must belong to the speech's model)
 // and sampler for the backbone tokens. The context's memory is cleared first.

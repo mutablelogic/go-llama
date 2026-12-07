@@ -6,8 +6,36 @@
 #include "mtmd-helper.h"
 #include "mtmd.h"
 
+#include "chat.h" // llama.cpp's common library, for the tts template
+
+#include <cstdlib>
 #include <cstring>
 #include <string>
+
+// The audio pipeline, and the text model's chat templates, which hold the
+// "tts" template some models (Kokoro, LFM3-Audio, tiny-voca) render the text
+// to speak with: numbers spelled out, and text to phonemes
+struct llama_go_speech {
+    mtmd_context *mctx = nullptr;
+    common_chat_templates_ptr tmpls;
+};
+
+static mtmd_context *mctx_of(void *speech) {
+    return speech ? static_cast<llama_go_speech *>(speech)->mctx : nullptr;
+}
+
+// The prompt for text: the model's tts template rendered, or empty if it has none
+static std::string render_prompt(llama_go_speech *s, const char *text, const char *lang, const char *voice) {
+    if (!s->tmpls) {
+        return "";
+    }
+    mtmd_context *mctx = s->mctx;
+    return common_chat_get_tts_prompt(s->tmpls.get(), text, lang ? lang : "", voice ? voice : "",
+                                      [mctx](const std::string &word) {
+                                          char buf[512];
+                                          return mtmd_gen_audio_g2p(mctx, word.c_str(), buf, sizeof(buf)) > 0 ? std::string(buf) : std::string();
+                                      });
+}
 
 // Implemented in Go: receives PCM audio, returns false to stop
 extern "C" bool goSpeechAudio(uintptr_t handle, const float *data, size_t n_values, int32_t sample_rate);
@@ -38,12 +66,24 @@ void *llama_go_speech_init(void *model, const char *mmproj_path, llama_go_speech
         llama_go_set_error("the model does not generate audio");
         return nullptr;
     }
-    return mctx;
+    auto *s = new llama_go_speech;
+    s->mctx = mctx;
+    try {
+        s->tmpls = common_chat_templates_init(lmodel, "");
+    } catch (const std::exception &e) {
+        mtmd_free(mctx);
+        delete s;
+        llama_go_set_error(std::string("failed to parse the model's chat templates: ") + e.what());
+        return nullptr;
+    }
+    return s;
 }
 
 void llama_go_speech_free(void *speech) {
     if (speech) {
-        mtmd_free(static_cast<mtmd_context *>(speech));
+        auto *s = static_cast<llama_go_speech *>(speech);
+        mtmd_free(s->mctx);
+        delete s;
     }
 }
 
@@ -55,7 +95,7 @@ llama_go_speech_info llama_go_speech_get_info(void *speech, void *model) {
     if (!speech) {
         return info;
     }
-    mtmd_context *mctx = static_cast<mtmd_context *>(speech);
+    mtmd_context *mctx = mctx_of(speech);
     mtmd_gen_audio_info gi = mtmd_gen_audio_get_info(mctx);
     info.type = gi.type;
     info.sample_rate = gi.sample_rate;
@@ -65,6 +105,12 @@ llama_go_speech_info llama_go_speech_get_info(void *speech, void *model) {
     llama_model *lmodel = model ? llama_go_model_get_llama_model(model) : nullptr;
     if (lmodel) {
         info.speaker_ref = mtmd_helper_get_capabilities(lmodel, mctx).audio_gen_spk_ref;
+    }
+    auto *s = static_cast<llama_go_speech *>(speech);
+    try {
+        info.tts_template = !render_prompt(s, "a", nullptr, nullptr).empty();
+    } catch (const std::exception &) {
+        info.tts_template = true;
     }
     return info;
 }
@@ -93,7 +139,7 @@ const char *llama_go_speech_voice_name(void *speech, int32_t idx) {
     if (!speech) {
         return nullptr;
     }
-    return mtmd_gen_audio_voice_name(static_cast<mtmd_context *>(speech), idx);
+    return mtmd_gen_audio_voice_name(mctx_of(speech), idx);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -105,7 +151,7 @@ void *llama_go_speech_voice(void *speech, const char *name) {
         llama_go_set_error("invalid speech or voice name");
         return nullptr;
     }
-    mtmd_bitmap *voice = mtmd_gen_audio_get_voice(static_cast<mtmd_context *>(speech), name);
+    mtmd_bitmap *voice = mtmd_gen_audio_get_voice(mctx_of(speech), name);
     if (!voice) {
         llama_go_set_error(std::string("no such voice: ") + name);
     }
@@ -119,7 +165,7 @@ void *llama_go_speech_voice_from_buf(void *speech, const unsigned char *buf, siz
         return nullptr;
     }
     mtmd_helper_bitmap_wrapper w = mtmd_helper_bitmap_init_from_buf(
-        static_cast<mtmd_context *>(speech), buf, len, false, mtmd_helper_init_opt_default());
+        mctx_of(speech), buf, len, false, mtmd_helper_init_opt_default());
     if (w.video_ctx) {
         mtmd_helper_video_free(w.video_ctx);
     }
@@ -133,6 +179,21 @@ void *llama_go_speech_voice_from_buf(void *speech, const unsigned char *buf, siz
         return nullptr;
     }
     return w.bitmap;
+}
+
+char *llama_go_speech_prompt(void *speech, const char *text, const char *lang, const char *voice) {
+    llama_go_clear_error();
+    if (!speech || !text) {
+        llama_go_set_error("invalid speech or text");
+        return nullptr;
+    }
+    try {
+        std::string prompt = render_prompt(static_cast<llama_go_speech *>(speech), text, lang, voice);
+        return strdup(prompt.empty() ? text : prompt.c_str());
+    } catch (const std::exception &e) {
+        llama_go_set_error(std::string("failed to prepare the text to speak: ") + e.what());
+        return nullptr;
+    }
 }
 
 void llama_go_speech_voice_free(void *voice) {
@@ -170,7 +231,7 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
         llama_go_set_error("invalid speech, context, sampler or text");
         return -1;
     }
-    mtmd_context *mctx = static_cast<mtmd_context *>(speech);
+    mtmd_context *mctx = mctx_of(speech);
     llama_context *lctx = static_cast<llama_context *>(ctx);
     llama_sampler *smpl = static_cast<llama_sampler *>(sampler);
 
@@ -179,17 +240,47 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
     llama_memory_clear(llama_get_memory(lctx), true);
     llama_sampler_reset(smpl);
 
+    // Without a speaker, a model with predefined voices speaks with the first
+    mtmd_bitmap *default_voice = nullptr;
+    std::string voice_name = (params.voice && params.voice[0]) ? params.voice : "";
+    if (!params.speaker && mtmd_gen_audio_get_info(mctx).n_voices > 0) {
+        if (voice_name.empty()) {
+            const char *name = mtmd_gen_audio_voice_name(mctx, 0);
+            voice_name = name ? name : "";
+        }
+        default_voice = mtmd_gen_audio_get_voice(mctx, voice_name.c_str());
+        if (!default_voice) {
+            llama_go_set_error("no such voice: " + voice_name);
+            return -1;
+        }
+        params.speaker = default_voice;
+    }
+
+    // The text to speak, through the model's tts template if it has one
+    std::string prompt;
+    try {
+        prompt = render_prompt(static_cast<llama_go_speech *>(speech), params.text, params.lang, voice_name.c_str());
+    } catch (const std::exception &e) {
+        llama_go_set_error(std::string("failed to prepare the text to speak: ") + e.what());
+        mtmd_bitmap_free(default_voice);
+        return -1;
+    }
+    if (prompt.empty()) {
+        prompt = params.text;
+    }
+
     mtmd_helper_gen_audio *gen = mtmd_helper_gen_audio_init(lctx, mctx);
     if (!gen) {
         llama_go_set_error("the context cannot run this model's audio generation (too small?)");
+        mtmd_bitmap_free(default_voice);
         return -1;
     }
 
     mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
     inp.stream = params.stream;
     inp.seq_id = 0;
-    inp.prompt = params.text;
-    inp.prompt_len = strlen(params.text);
+    inp.prompt = prompt.c_str();
+    inp.prompt_len = prompt.size();
     inp.speaker_ref = static_cast<mtmd_bitmap *>(params.speaker);
     inp.speaker_ref_text = (params.speaker_text && params.speaker_text[0]) ? params.speaker_text : nullptr;
     inp.lang = (params.lang && params.lang[0]) ? params.lang : nullptr;
@@ -270,6 +361,7 @@ int32_t llama_go_speech_generate(void *speech, void *ctx, void *sampler,
     }
 
     mtmd_helper_gen_audio_free(gen);
+    mtmd_bitmap_free(default_voice);
     if (out_frames) {
         *out_frames = n_frames;
     }
