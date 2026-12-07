@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math"
 	"os"
+	"runtime"
 	"runtime/cgo"
 	"unsafe"
 )
@@ -113,7 +114,7 @@ func SpeechSamplerParams() SamplerParams {
 		TopP:          0.95,
 		MinP:          0.05,
 		RepeatPenalty: 1.05,
-		RepeatLastN:   -1, // the whole context
+		RepeatLastN:   -1, // the model's training context
 	}
 }
 
@@ -317,6 +318,12 @@ func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, tex
 		stream:       C.bool(params.Stream),
 		callback:     C.uintptr_t(h),
 	}, &frames)
+
+	// The native call used these handles; keep their finalizers from running until now
+	runtime.KeepAlive(s)
+	runtime.KeepAlive(lctx)
+	runtime.KeepAlive(sampler)
+	runtime.KeepAlive(params.Speaker)
 
 	switch {
 	case ret == 0:
