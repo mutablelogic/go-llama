@@ -135,14 +135,17 @@ make docker
 ggml, llama.cpp and whisper.cpp are built as shared libraries, which the binary links from `build/install`
 (set `PREFIX` to install them elsewhere).
 
-* **Linux:** CUDA is built if `nvcc` is found, and Vulkan if `glslc` and the Vulkan headers are.
+- **Linux:** CUDA is built if `nvcc` is found, and Vulkan if `glslc` and the Vulkan headers are.
   GPU backends are loaded at runtime, so one binary runs on CPU, CUDA or Vulkan.
-* **macOS:** Metal is built in.
-* Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
+- **macOS:** Metal is built in.
+- Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
 
-Run the tests with `make test`. The whisper and parakeet tests download models (the Parakeet one,
-356 MB, and Soprano for text to speech, 146 MB, are cached in the user cache directory);
-`TEST_FLAGS=-short` skips those downloads.
+Run the tests with `make test`. The tests download models, once, to the user cache directory:
+
+- Parakeet (356 MB), which also checks what the text to speech models say
+- Text to speech: Soprano (146 MB), tiny-voca (26 MB), Kokoro (270 MB) and Qwen3-TTS (1.5 GB)
+
+`TEST_FLAGS=-short` skips those tests.
 
 ## Contributing & License
 

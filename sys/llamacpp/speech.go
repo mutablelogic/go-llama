@@ -43,18 +43,21 @@ type SpeechInfo struct {
 	Variant    string   `json:"variant,omitempty"`     // Weight variant
 	Voices     []string `json:"voices,omitempty"`      // Predefined voices; the first is the default
 	SpeakerRef bool     `json:"speaker_ref,omitempty"` // Clones a voice from a speaker reference
+	Template   bool     `json:"template,omitempty"`    // Renders text with the model's tts template (see Prompt)
 }
 
 // Voice is a predefined voice, or a speaker reference to clone
 type Voice struct {
 	handle unsafe.Pointer
+	name   string // predefined voice name, empty for a speaker reference
 }
 
 // SpeakParams configures one generation. Options a model doesn't support
 // must be left at their defaults, or Speak returns an error.
 type SpeakParams struct {
 	Lang        string  // Language, such as "en" (empty = model default)
-	Speaker     *Voice  // Voice or speaker reference (nil = model default)
+	Speaker     *Voice  // Voice or speaker reference (nil = the model's first voice, if it has any)
+	Voice       string  // Voice for the tts template, such as LFM3-Audio's "male" (empty = Speaker's name, or the model's default)
 	SpeakerText string  // Transcript of the speaker reference, for models which use it
 	TopK        int32   // Audio frame sampling
 	TopP        float32 // Audio frame sampling
@@ -161,6 +164,7 @@ func (s *Speech) Info() SpeechInfo {
 		SampleRate: int(cInfo.sample_rate),
 		Channels:   int(cInfo.n_channels),
 		SpeakerRef: bool(cInfo.speaker_ref),
+		Template:   bool(cInfo.tts_template),
 	}
 	if cInfo.variant != nil {
 		info.Variant = C.GoString(cInfo.variant)
@@ -189,7 +193,15 @@ func (s *Speech) Voice(name string) (*Voice, error) {
 	if handle == nil {
 		return nil, getLastError()
 	}
-	return &Voice{handle: handle}, nil
+	return &Voice{handle: handle, name: name}, nil
+}
+
+// Name of a predefined voice, empty for a speaker reference
+func (v *Voice) Name() string {
+	if v == nil {
+		return ""
+	}
+	return v.name
 }
 
 // SpeakerFromAudio returns a speaker reference to clone, from the contents
@@ -218,6 +230,27 @@ func (s *Speech) SpeakerFromFile(path string) (*Voice, error) {
 	return s.SpeakerFromAudio(data)
 }
 
+// Prompt returns what the model is given for text: its tts template
+// rendered when it has one (for Kokoro and tiny-voca, phonemes; numbers are
+// spelled out), or the text. lang and voice may be empty for the defaults.
+func (s *Speech) Prompt(text, lang, voice string) (string, error) {
+	if s.handle == nil {
+		return "", ErrInvalidContext
+	}
+	cText := C.CString(text)
+	defer C.free(unsafe.Pointer(cText))
+	cLang := C.CString(lang)
+	defer C.free(unsafe.Pointer(cLang))
+	cVoice := C.CString(voice)
+	defer C.free(unsafe.Pointer(cVoice))
+	cPrompt := C.llama_go_speech_prompt(s.handle, cText, cLang, cVoice)
+	if cPrompt == nil {
+		return "", getLastError()
+	}
+	defer C.free(unsafe.Pointer(cPrompt))
+	return C.GoString(cPrompt), nil
+}
+
 // Close releases the voice
 func (v *Voice) Close() error {
 	if v != nil && v.handle != nil {
@@ -234,8 +267,9 @@ func (v *Voice) Close() error {
 // end, or as it is generated when params.Stream is set. lctx must be a
 // context for the speech's model; its memory is cleared, and embeddings are
 // turned on. sampler samples the backbone's tokens (see SpeechSamplerParams).
-// Returns the number of frames generated. Not safe for concurrent use of the
-// same context.
+// Returns the number of frames generated, which is 0 for models which aren't
+// autoregressive (Kokoro, tiny-voca). Not safe for concurrent use of the same
+// context.
 func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, text string, params SpeakParams, fn SpeakFn) (int, error) {
 	if s.handle == nil || lctx == nil || lctx.handle == nil || sampler == nil || sampler.handle == nil {
 		return 0, ErrInvalidContext
@@ -258,14 +292,22 @@ func (s *Speech) Speak(ctx context.Context, lctx *Context, sampler *Sampler, tex
 	h := cgo.NewHandle(cb)
 	defer h.Delete()
 
+	// The template voice is Voice, else the predefined Speaker's name
 	var speaker unsafe.Pointer
+	voice := params.Voice
 	if params.Speaker != nil {
 		speaker = params.Speaker.handle
+		if voice == "" {
+			voice = params.Speaker.name
+		}
 	}
+	cVoice := C.CString(voice)
+	defer C.free(unsafe.Pointer(cVoice))
 	var frames C.int32_t
 	ret := C.llama_go_speech_generate(s.handle, lctx.handle, sampler.handle, C.llama_go_speech_gen_params{
 		text:         cText,
 		lang:         cLang,
+		voice:        cVoice,
 		speaker:      speaker,
 		speaker_text: cSpeakerText,
 		top_k:        C.int32_t(params.TopK),
