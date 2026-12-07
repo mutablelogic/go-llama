@@ -7,16 +7,21 @@ import (
 	"path/filepath"
 
 	// Packages
+	otel "github.com/mutablelogic/go-client/pkg/otel"
 	llama "github.com/mutablelogic/go-llama"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
 	sys "github.com/mutablelogic/go-llama/sys/llamacpp"
+	attribute "go.opentelemetry.io/otel/attribute"
+	trace "go.opentelemetry.io/otel/trace"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
 // Engine loads llama.cpp's models
-type Engine struct{}
+type Engine struct {
+	tracer trace.Tracer
+}
 
 // Model is a llama.cpp model, loaded into memory
 type Model struct {
@@ -28,9 +33,13 @@ var _ llama.Engine = (*Engine)(nil)
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
 
-// New returns the engine
-func New() *Engine {
-	return &Engine{}
+// New returns the engine. Returns an error when an option isn't valid.
+func New(opts ...Opt) (*Engine, error) {
+	var o opt
+	if err := o.apply(opts); err != nil {
+		return nil, err
+	}
+	return &Engine{tracer: o.tracer}, nil
 }
 
 // Close unloads the model
@@ -53,7 +62,12 @@ func (*Engine) Name() schema.Engine {
 
 // Load loads the model's model file, in the directory. Returns
 // ErrNotImplemented when it hasn't one.
-func (*Engine) Load(_ context.Context, model *schema.Model, dir string) (llama.Instance, error) {
+func (e *Engine) Load(ctx context.Context, model *schema.Model, dir string) (_ llama.Instance, err error) {
+	_, endSpan := otel.StartSpan(e.tracer, ctx, "llamacpp.Load",
+		attribute.String("arg.model", model.Path),
+	)
+	defer func() { endSpan(err) }()
+
 	file := model.File(schema.FileModel)
 	if file == nil {
 		return nil, llama.ErrNotImplemented.Withf("%s: no model file", model.Path)

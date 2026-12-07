@@ -861,7 +861,7 @@ func Test_Models_002(t *testing.T) {
 	}
 }
 
-func Test_LoadModel_017(t *testing.T) {
+func Test_DownloadModel_017(t *testing.T) {
 	// A model cached without an engine gets one when it's downloaded again,
 	// though it has no files to download, and it's in its manifest
 	for _, test := range []struct {
@@ -874,7 +874,7 @@ func Test_LoadModel_017(t *testing.T) {
 		t.Run(test.url, func(t *testing.T) {
 			assert := assert.New(t)
 			manager := hfManager(t, testModel)
-			model, err := manager.LoadModel(context.Background(), test.url, nil)
+			model, err := manager.DownloadModel(context.Background(), test.url, nil)
 			if !assert.NoError(err) {
 				t.FailNow()
 			}
@@ -897,7 +897,7 @@ func Test_LoadModel_017(t *testing.T) {
 			}
 
 			// Downloaded again, it has its engine, in its manifest
-			model, err = manager.LoadModel(context.Background(), test.url, nil)
+			model, err = manager.DownloadModel(context.Background(), test.url, nil)
 			if assert.NoError(err) {
 				assert.Equal(test.engine, model.Engine)
 			}
