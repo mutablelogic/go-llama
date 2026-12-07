@@ -201,8 +201,8 @@ func TestCompletionAbortContext(t *testing.T) {
 	}
 }
 
-// TestCompletionAbortMidway cancels after a few tokens: the text so far
-// comes back with the context's error
+// TestCompletionAbortMidway cancels on the third token: the text so far
+// comes back with the context's error, however generation then ends
 func TestCompletionAbortMidway(t *testing.T) {
 	llamacpp.Init()
 	defer llamacpp.Cleanup()
@@ -221,34 +221,48 @@ func TestCompletionAbortMidway(t *testing.T) {
 	}
 	defer ctx.Close()
 
+	// Cancel on the third token: with more to come, on the last token, and
+	// when the callback also stops
+	cases := []struct {
+		name      string
+		maxTokens int
+		keepGoing bool
+	}{
+		{"midway", 50, true},
+		{"last", 3, true},
+		{"stop", 50, false},
+	}
 	for name, complete := range map[string]func(string, llamacpp.CompletionOptions) (string, error){
 		"Complete":       ctx.Complete,
 		"CompleteNative": ctx.CompleteNative,
 	} {
-		t.Run(name, func(t *testing.T) {
-			ctx.MemoryClear(true) // the subtests share a context
-			abort, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			var tokens int
-			opts := llamacpp.DefaultCompletionOptions()
-			opts.MaxTokens = 50
-			opts.SamplerParams = llamacpp.GreedySamplerParams()
-			opts.AbortContext = abort
-			opts.OnToken = func(string) bool {
-				if tokens++; tokens == 3 {
-					cancel()
+		for _, c := range cases {
+			t.Run(name+"/"+c.name, func(t *testing.T) {
+				ctx.MemoryClear(true) // the subtests share a context
+				abort, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				var tokens int
+				opts := llamacpp.DefaultCompletionOptions()
+				opts.MaxTokens = c.maxTokens
+				opts.SamplerParams = llamacpp.GreedySamplerParams()
+				opts.AbortContext = abort
+				opts.OnToken = func(string) bool {
+					if tokens++; tokens == 3 {
+						cancel()
+						return c.keepGoing
+					}
+					return true
 				}
-				return true
-			}
-			result, err := complete("Hello", opts)
-			t.Logf("result %q after %d tokens, err %v", result, tokens, err)
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("expected context.Canceled, got %v", err)
-			}
-			if tokens != 3 || result == "" {
-				t.Errorf("expected the 3 tokens so far, got %d: %q", tokens, result)
-			}
-		})
+				result, err := complete("Hello", opts)
+				t.Logf("result %q after %d tokens, err %v", result, tokens, err)
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("expected context.Canceled, got %v", err)
+				}
+				if tokens != 3 || result == "" {
+					t.Errorf("expected the 3 tokens so far, got %d: %q", tokens, result)
+				}
+			})
+		}
 	}
 }
 

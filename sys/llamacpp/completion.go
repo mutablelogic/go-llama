@@ -357,7 +357,9 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 		nPast++
 	}
 
-	return result.String(), nil
+	// When aborted, however the loop ended, return the text so far with the
+	// context's error, as CompleteNative does
+	return result.String(), aborted(opts.AbortContext)
 }
 
 // CompleteWithMessages generates a completion using chat messages
