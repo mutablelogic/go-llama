@@ -24,6 +24,7 @@ import (
 // Manager keeps models and voices in a directory. It's safe to use concurrently.
 type Manager struct {
 	mu     sync.RWMutex
+	locks  locks // Locks on models' paths, while they download
 	path   string
 	tracer trace.Tracer
 	client *client.Client // Downloads models

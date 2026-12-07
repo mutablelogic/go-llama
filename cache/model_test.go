@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -198,6 +200,66 @@ func Test_LoadModel_007(t *testing.T) {
 	if assert.NoError(err) {
 		assert.Equal(first.Files, model.Files)
 	}
+}
+
+func Test_LoadModel_008(t *testing.T) {
+	// Calls which load a model at once download it once
+	assert := assert.New(t)
+	var requests atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		<-release
+		http.ServeFile(w, r, testModel)
+	}))
+	t.Cleanup(srv.Close)
+	manager := newManager(t)
+
+	var wg sync.WaitGroup
+	models := make([]*schema.Model, 4)
+	errs := make([]error, len(models))
+	for i := range models {
+		wg.Go(func() {
+			models[i], errs[i] = manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+		})
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	assert.Equal(int32(1), requests.Load())
+	for i := range models {
+		if assert.NoError(errs[i]) {
+			assert.Equal(models[0], models[i])
+		}
+	}
+}
+
+func Test_LoadModel_009(t *testing.T) {
+	// A call which waits for another's download stops when its context does
+	assert := assert.New(t)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		http.ServeFile(w, r, testModel)
+	}))
+	t.Cleanup(srv.Close)
+	manager := newManager(t)
+
+	done := make(chan error)
+	go func() {
+		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := manager.LoadModel(ctx, srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	assert.ErrorIs(err, context.DeadlineExceeded)
+
+	close(release)
+	assert.NoError(<-done)
 }
 
 func Test_GetModel_001(t *testing.T) {

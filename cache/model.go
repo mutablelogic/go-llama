@@ -33,8 +33,10 @@ const manifestFile = ".model.json"
 // Face URL of a file, or any other http or https URL of a file. The model's
 // directory is the repository, and its variant, such as a quantization, from
 // the file's name. The progress function, when it isn't nil, is called as
-// the file downloads. Returns ErrInvalidArgument when the URL isn't one of
-// these.
+// the file downloads. When the model is already in the cache, from the same
+// URL, it's returned, and while another call downloads it, this call waits
+// for it. Returns ErrInvalidArgument when the URL isn't one of these, or the
+// model's file is in the cache from another URL.
 func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *schema.Model, err error) {
 	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.LoadModel",
 		attribute.String("arg.url", url),
@@ -47,6 +49,13 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		return nil, err
 	}
 	dir := filepath.Join(m.path, filepath.FromSlash(src.path()))
+
+	// Wait for any other download of the model
+	unlock, err := m.locks.lock(ctx, src.path())
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 
 	// Return the model when the file is already in the cache, from the same
 	// URL, or refuse to replace it with a file from another URL
