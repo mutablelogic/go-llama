@@ -52,8 +52,9 @@ func newClientCommand(t *testing.T, speak test.SpeakFn) (command, *inference.Man
 }
 
 func Test_Speak_001(t *testing.T) {
-	// Text is spoken to a WAV file, and the task is deleted, and a task
-	// which fails writes no file
+	// Text is spoken to a WAV file, and the task is deleted, a file already
+	// there is replaced, audio which isn't saved is kept, and a task which
+	// fails writes no file
 	assert := assert.New(t)
 	ctx, manager, path := newClientCommand(t, test.Silence(200, 1000))
 	output := filepath.Join(t.TempDir(), "speech.wav")
@@ -66,6 +67,23 @@ func Test_Speak_001(t *testing.T) {
 	list, err := manager.Tasks().List(schema.TaskListRequest{})
 	require.NoError(t, err)
 	assert.Zero(list.Count, "deleted")
+
+	// A file already there is replaced, leaving no temporary file
+	require.NoError(t, os.WriteFile(output, []byte("old"), 0o644))
+	require.NoError(t, speak.Run(ctx))
+	data, err = os.ReadFile(output)
+	require.NoError(t, err)
+	assert.Len(data, 44+200*2)
+	entries, err := os.ReadDir(filepath.Dir(output))
+	require.NoError(t, err)
+	assert.Len(entries, 1, "no temporary file")
+
+	// Audio which can't be saved is kept in its task
+	speak = cmd.SpeakCmd{Model: path, Text: "hello", Output: filepath.Join(t.TempDir(), "missing", "speech.wav")}
+	assert.Error(speak.Run(ctx))
+	list, err = manager.Tasks().List(schema.TaskListRequest{})
+	require.NoError(t, err)
+	assert.Equal(uint64(1), list.Count, "kept")
 
 	missing := filepath.Join(t.TempDir(), "missing.wav")
 	speak = cmd.SpeakCmd{Model: "org/repo/missing", Text: "hello", Output: missing}

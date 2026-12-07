@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"time"
+	"uuid"
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
@@ -13,6 +16,13 @@ import (
 	httpclient "github.com/mutablelogic/go-llama/httpclient"
 	server "github.com/mutablelogic/go-server"
 )
+
+///////////////////////////////////////////////////////////////////////////////
+// GLOBALS
+
+// cleanupTimeout is how long cancelling or deleting a task may take, after
+// the command is interrupted
+const cleanupTimeout = 5 * time.Second
 
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
@@ -36,35 +46,37 @@ type SpeakCmd struct {
 // PUBLIC METHODS
 
 // Run queues a task which speaks the text, waits for it, writes its audio
-// to the file, and deletes the task. When it's interrupted, the task is
-// cancelled.
+// to the file, and deletes the task. When it's interrupted while the task
+// runs, the task is cancelled; when the audio isn't saved, the task is kept.
 func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 	debug := ctx.IsDebug()
 	req := llama.SpeakRequest{Model: cmd.Model, Text: cmd.Text, Voice: cmd.Voice, Clone: cmd.Clone, Language: cmd.Language, Speed: cmd.Speed, Seed: cmd.Seed}
-	return cachecmd.WithClient(ctx, "inference.SpeakCmd", func(ctx context.Context, client *httpclient.Client) (err error) {
+	return cachecmd.WithClient(ctx, "inference.SpeakCmd", func(ctx context.Context, client *httpclient.Client) error {
 		task, err := client.Speak(ctx, req)
 		if err != nil {
 			return err
 		}
+
+		// When there's no snapshot of the finished task, it may still be
+		// running, so it's cancelled
 		done, err := wait(ctx, client, task.ID)
-		if ctx.Err() != nil {
-			_, cancelErr := client.CancelTask(context.WithoutCancel(ctx), task.ID)
+		if done == nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+			defer cancel()
+			_, cancelErr := client.CancelTask(cleanup, task.ID)
 			return errors.Join(err, cancelErr)
 		} else if err != nil {
 			return err
 		}
-		defer func() {
-			_, deleteErr := client.DeleteTask(ctx, task.ID)
-			err = errors.Join(err, deleteErr)
-		}()
 
-		// Write the audio to the file, which is removed when it fails
-		f, err := os.Create(cmd.Output)
-		if err != nil {
-			return err
+		// Save the audio, then delete the task
+		if err := saveAudio(ctx, client, task.ID, cmd.Output); err != nil {
+			return fmt.Errorf("audio of task %v, which is kept: %w", task.ID, err)
 		}
-		if err := errors.Join(client.Audio(ctx, task.ID, f), f.Close()); err != nil {
-			return errors.Join(err, os.Remove(cmd.Output))
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancel()
+		if _, err := client.DeleteTask(cleanup, task.ID); err != nil {
+			return err
 		}
 
 		// Say what was spoken
@@ -80,4 +92,26 @@ func (cmd *SpeakCmd) Run(ctx server.Cmd) error {
 		}
 		return nil
 	})
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// PRIVATE METHODS
+
+// saveAudio writes a task's audio to a temporary file beside the path, and
+// renames it to the path when it's all written, so a file already there is
+// replaced only by complete audio
+func saveAudio(ctx context.Context, client *httpclient.Client, id uuid.UUID, path string) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(f.Name()))
+		}
+	}()
+	if err := errors.Join(client.Audio(ctx, id, f), f.Chmod(0o644), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
