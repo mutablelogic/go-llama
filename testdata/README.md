@@ -23,3 +23,7 @@ A small 22 MB quantized version of the MiniLM-L6-v2 model for embeddings.
 - **Size:** ~22 MB
 - **Dimensions:** 384-dimensional embeddings
 - **Quantization:** Q4_K_M format for reduced size
+
+## jfk.wav, jfk.mp3 and jfk.flac
+
+Eleven seconds of President Kennedy's 1961 inaugural address, from whisper.cpp's samples, at 16 kHz mono. The MP3 (32 kbps) and FLAC are encoded from the WAV with `lame` and `flac`, to test reading each format.

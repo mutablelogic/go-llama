@@ -168,9 +168,14 @@ func splitPath(p string) []string {
 	return parts
 }
 
-// validPath is whether each part of a slash-separated path is a valid name
+// validPath is whether a slash-separated path can be a model's directory:
+// each part is a valid name, and it isn't in the voices' directory
 func validPath(path string) bool {
-	for _, part := range strings.Split(path, "/") {
+	parts := strings.Split(path, "/")
+	if parts[0] == voicesDir {
+		return false
+	}
+	for _, part := range parts {
 		if !validName(part) {
 			return false
 		}
