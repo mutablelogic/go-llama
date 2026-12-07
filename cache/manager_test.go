@@ -1,4 +1,4 @@
-package modelcache_test
+package cache_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	modelcache "github.com/mutablelogic/go-llama/modelcache"
+	cache "github.com/mutablelogic/go-llama/cache"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -16,7 +16,7 @@ func Test_Manager_001(t *testing.T) {
 	// A writable directory
 	assert := assert.New(t)
 	path := t.TempDir()
-	manager, err := modelcache.New(context.Background(), path)
+	manager, err := cache.New(context.Background(), path)
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -34,7 +34,7 @@ func Test_Manager_002(t *testing.T) {
 	assert := assert.New(t)
 	t.Chdir(t.TempDir())
 	assert.NoError(os.Mkdir("models", 0o755))
-	manager, err := modelcache.New(context.Background(), "models")
+	manager, err := cache.New(context.Background(), "models")
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
@@ -49,7 +49,7 @@ func Test_Manager_003(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "file")
 	assert.NoError(os.WriteFile(file, nil, 0o644))
 	for _, path := range []string{"", filepath.Join(t.TempDir(), "missing"), file} {
-		_, err := modelcache.New(context.Background(), path)
+		_, err := cache.New(context.Background(), path)
 		assert.ErrorIs(err, llama.ErrInvalidArgument, path)
 	}
 }
@@ -63,14 +63,14 @@ func Test_Manager_004(t *testing.T) {
 	path := t.TempDir()
 	assert.NoError(os.Chmod(path, 0o555))
 	t.Cleanup(func() { os.Chmod(path, 0o755) })
-	_, err := modelcache.New(context.Background(), path)
+	_, err := cache.New(context.Background(), path)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 }
 
 func Test_Manager_005(t *testing.T) {
 	// A nil tracer is no tracer
 	assert := assert.New(t)
-	manager, err := modelcache.New(context.Background(), t.TempDir(), modelcache.WithTracer(nil))
+	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithTracer(nil))
 	if !assert.NoError(err) {
 		t.FailNow()
 	}
