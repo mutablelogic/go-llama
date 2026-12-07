@@ -5,6 +5,7 @@
 #include "sampler.h"
 #include "tokenizer.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -15,7 +16,25 @@
 #include <vector>
 
 // Forward declaration of the Go callback
-extern "C" bool goTokenCallback(void *handle, const char *token);
+// Forward declarations of the Go callbacks, which take a cgo.Handle
+extern "C" bool goTokenCallback(uintptr_t handle, const char *token);
+extern "C" bool goAbortCallback(uintptr_t handle);
+
+static bool abort_callback(void *data) {
+  return goAbortCallback(reinterpret_cast<uintptr_t>(data));
+}
+
+extern "C" void llama_go_completion_set_abort(void *ctx, uintptr_t handle) {
+  if (!ctx) {
+    return;
+  }
+  llama_context *lctx = static_cast<llama_context *>(ctx);
+  if (handle) {
+    llama_set_abort_callback(lctx, abort_callback, reinterpret_cast<void *>(handle));
+  } else {
+    llama_set_abort_callback(lctx, nullptr, nullptr);
+  }
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFAULT PARAMETERS
@@ -38,7 +57,10 @@ extern "C" llama_go_completion_params llama_go_completion_default_params() {
   params.stop_words_count = 0;
   params.stop_words = nullptr;
   params.enable_prefix_caching = false;
-  params.callback_handle = nullptr;
+  params.cached_tokens = nullptr;
+  params.n_cached_tokens = 0;
+  params.callback_handle = 0;
+  params.abort_handle = 0;
 
   return params;
 }
@@ -112,10 +134,6 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
       llama_go_set_error("Invalid batch size (n_batch=0)");
       return nullptr;
     }
-    if (n_prompt > (int32_t)n_batch) {
-      llama_go_set_error("Prompt exceeds batch size (n_prompt > n_batch)");
-      return nullptr;
-    }
     if (n_prompt + gen_params->max_tokens > n_ctx) {
       llama_go_set_error("Prompt + max_tokens exceeds context size");
       return nullptr;
@@ -150,18 +168,52 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
     }
 
     stage = 6;
-    // Decode prompt
-    llama_go_batch_clear(batch);
-    for (int32_t i = 0; i < n_prompt; i++) {
-      llama_go_batch_add(batch, prompt_tokens[i], i, 0, i == n_prompt - 1);
-    }
-
-    if (llama_go_batch_decode(ctx_handle, batch) != 0) {
+    // Stop before the prompt if already aborted
+    if (gen_params->abort_handle && goAbortCallback(gen_params->abort_handle)) {
       llama_go_batch_free(batch);
       llama_go_sampler_free(sampler);
-      llama_go_set_error("Failed to decode prompt");
+      llama_go_set_error("aborted");
       return nullptr;
     }
+
+    // Keep the cached tokens which match the start of the prompt, and
+    // remove the rest from memory. At least the prompt's last token is
+    // decoded, for its logits. Without prefix caching, or if the memory
+    // can't remove part of a sequence (recurrent models), start again
+    llama_memory_t mem = llama_get_memory(ctx);
+    int32_t n_keep = 0;
+    // The memory must still hold exactly the cached tokens
+    if (gen_params->enable_prefix_caching && gen_params->cached_tokens &&
+        llama_memory_seq_pos_max(mem, 0) == gen_params->n_cached_tokens - 1) {
+      const int32_t n_max = std::min(gen_params->n_cached_tokens, n_prompt - 1);
+      while (n_keep < n_max && gen_params->cached_tokens[n_keep] == prompt_tokens[n_keep]) {
+        n_keep++;
+      }
+      if (!llama_memory_seq_rm(mem, 0, n_keep, -1)) {
+        n_keep = 0;
+      }
+    }
+    if (n_keep == 0) {
+      llama_memory_clear(mem, true);
+    }
+
+    // Decode the rest of the prompt, a batch at a time
+    for (int32_t start = n_keep; start < n_prompt; start += (int32_t)n_batch) {
+      const int32_t end = std::min(n_prompt, start + (int32_t)n_batch);
+      llama_go_batch_clear(batch);
+      for (int32_t i = start; i < end; i++) {
+        llama_go_batch_add(batch, prompt_tokens[i], i, 0, i == n_prompt - 1);
+      }
+      if (llama_go_batch_decode(ctx_handle, batch) != 0) {
+        llama_go_batch_free(batch);
+        llama_go_sampler_free(sampler);
+        llama_go_set_error("Failed to decode prompt");
+        return nullptr;
+      }
+    }
+
+    // The tokens now in memory, returned for the next call's prefix caching
+    std::vector<int32_t> kv_tokens(prompt_tokens.begin(), prompt_tokens.end());
 
     stage = 7;
     // Generation loop
@@ -173,6 +225,9 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
     last_needed = 0;
 
     for (int32_t i = 0; i < max_tokens; i++) {
+      if (gen_params->abort_handle && goAbortCallback(gen_params->abort_handle)) {
+        break;
+      }
       stage = 8;
       // Sample next token
       int32_t new_token = llama_go_sampler_sample(sampler, ctx_handle, -1);
@@ -278,27 +333,11 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
               generated_text.resize(generated_text.length() - stop_len);
               stop_word_hit = true;
               stop_word_index = j;
-              llama_go_batch_free(batch);
-              llama_go_sampler_free(sampler);
-
-              struct llama_go_completion_result *result =
-                  (struct llama_go_completion_result *)malloc(
-                      sizeof(struct llama_go_completion_result));
-              if (!result) {
-                llama_go_set_error("Failed to allocate result");
-                return nullptr;
-              }
-              result->text = (char *)malloc(generated_text.length() + 1);
-              if (!result->text) {
-                llama_go_set_error("Failed to allocate result text");
-                free(result);
-                return nullptr;
-              }
-              strcpy(result->text, generated_text.c_str());
-              result->stop_word_hit = true;
-              result->index = stop_word_index;
-              return result;
+              break;
             }
+          }
+          if (stop_word_hit) {
+            break;
           }
         }
       }
@@ -310,8 +349,11 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
       n_past++;
 
       if (llama_go_batch_decode(ctx_handle, batch) != 0) {
+        // What the failed decode left in memory is unknown
+        kv_tokens.clear();
         break;
       }
+      kv_tokens.push_back(new_token);
     }
 
     stage = 14;
@@ -337,6 +379,15 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
     strcpy(result->text, generated_text.c_str());
     result->stop_word_hit = stop_word_hit;
     result->index = stop_word_index;
+    result->tokens = nullptr;
+    result->n_tokens = 0;
+    if (!kv_tokens.empty()) {
+      result->tokens = (int32_t *)malloc(kv_tokens.size() * sizeof(int32_t));
+      if (result->tokens) {
+        memcpy(result->tokens, kv_tokens.data(), kv_tokens.size() * sizeof(int32_t));
+        result->n_tokens = (int32_t)kv_tokens.size();
+      }
+    }
     return result;
 
   } catch (const std::exception &e) {
@@ -369,6 +420,7 @@ llama_go_completion_free_result(struct llama_go_completion_result *result) {
     if (result->text) {
       free(result->text);
     }
+    free(result->tokens);
     free(result);
   }
 }

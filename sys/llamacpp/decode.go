@@ -85,6 +85,7 @@ var ErrPartialRemovalNotSupported = errors.New("partial memory removal not suppo
 // If clearData is true, the data buffers will also be cleared.
 // Returns ErrInvalidContext if context is closed.
 func (ctx *Context) MemoryClear(clearData bool) error {
+	ctx.forget()
 	if ctx.handle == nil {
 		return ErrInvalidContext
 	}
@@ -98,6 +99,7 @@ func (ctx *Context) MemoryClear(clearData bool) error {
 // p1: end position (exclusive, -1 for end)
 // Returns ErrInvalidContext if context is closed, ErrPartialRemovalNotSupported if partial removal is not supported.
 func (ctx *Context) MemorySeqRm(seqID, p0, p1 int32) error {
+	ctx.forget()
 	if ctx.handle == nil {
 		return ErrInvalidContext
 	}
@@ -110,6 +112,7 @@ func (ctx *Context) MemorySeqRm(seqID, p0, p1 int32) error {
 // MemorySeqCp copies a sequence in memory.
 // Returns ErrInvalidContext if context is closed.
 func (ctx *Context) MemorySeqCp(seqIDSrc, seqIDDst, p0, p1 int32) error {
+	ctx.forget()
 	if ctx.handle == nil {
 		return ErrInvalidContext
 	}
@@ -120,6 +123,7 @@ func (ctx *Context) MemorySeqCp(seqIDSrc, seqIDDst, p0, p1 int32) error {
 // MemorySeqAdd shifts positions in memory (for context shifting).
 // Returns ErrInvalidContext if context is closed.
 func (ctx *Context) MemorySeqAdd(seqID, p0, p1, delta int32) error {
+	ctx.forget()
 	if ctx.handle == nil {
 		return ErrInvalidContext
 	}
@@ -145,6 +149,7 @@ func (ctx *Context) MemorySeqPosMax(seqID int32) int32 {
 
 // MemorySeqKeep removes all tokens that do not belong to the specified sequence.
 func (ctx *Context) MemorySeqKeep(seqID int32) {
+	ctx.forget()
 	if ctx.handle == nil {
 		return
 	}
@@ -153,6 +158,7 @@ func (ctx *Context) MemorySeqKeep(seqID int32) {
 
 // MemorySeqDiv divides positions in a sequence range [p0, p1) by d (integer division).
 func (ctx *Context) MemorySeqDiv(seqID, p0, p1, d int32) {
+	ctx.forget()
 	if ctx.handle == nil {
 		return
 	}
