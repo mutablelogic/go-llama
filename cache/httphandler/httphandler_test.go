@@ -221,3 +221,54 @@ func Test_Voice_002(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, status, method)
 	}
 }
+
+func Test_Model_004(t *testing.T) {
+	// The response is negotiated by the Accept headers: a stream when it's
+	// named and accepted, else JSON when it's accepted, else not acceptable
+	server, _ := newServer(t)
+	data, err := json.Marshal(schema.ModelDownloadRequest{Name: modelURL})
+	require.NoError(t, err)
+	for accept, want := range map[string]string{
+		"":                                     "application/json",
+		"*/*":                                  "application/json",
+		"text/event-stream, application/json":  "text/event-stream",
+		"text/event-stream;q=0":                "",
+		"text/event-stream;q=0, application/*": "application/json",
+		"image/png":                            "",
+	} {
+		req, err := http.NewRequest(http.MethodPost, server.URL+test.Prefix+"/model", bytes.NewReader(data))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err)
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if want == "" {
+			assert.Equal(t, http.StatusNotAcceptable, resp.StatusCode, accept)
+		} else if assert.Equal(t, http.StatusOK, resp.StatusCode, accept) {
+			assert.True(t, strings.HasPrefix(resp.Header.Get("Content-Type"), want), "%s: %s", accept, resp.Header.Get("Content-Type"))
+		}
+	}
+}
+
+func Test_Voice_003(t *testing.T) {
+	// A clip larger than the most a clip can be is refused as it's read,
+	// without reading the rest of the form, which here has a second file
+	server, _ := newServer(t)
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	require.NoError(t, form.WriteField("name", "big"))
+	w, err := form.CreateFormFile("file", "big.wav")
+	require.NoError(t, err)
+	_, err = w.Write(make([]byte, cache.MaxVoiceSize+1))
+	require.NoError(t, err)
+	_, err = form.CreateFormFile("file", "second.wav")
+	require.NoError(t, err)
+	require.NoError(t, form.Close())
+	status, response := server.DoWithContentType(t, http.MethodPost, "voice", form.FormDataContentType(), body.Bytes())
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Contains(t, string(response), "larger than")
+}

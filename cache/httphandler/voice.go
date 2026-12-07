@@ -155,6 +155,8 @@ func createVoice(r *http.Request, manager *cache.Manager) (*schema.Voice, error)
 		data, err := io.ReadAll(io.LimitReader(file.Body, cache.MaxVoiceSize+1))
 		if err != nil {
 			return llama.ErrInvalidArgument.Withf("reading %q: %v", file.Path, err)
+		} else if len(data) > cache.MaxVoiceSize {
+			return llama.ErrInvalidArgument.Withf("clip is larger than %d bytes", cache.MaxVoiceSize)
 		}
 		clip = data
 		return nil

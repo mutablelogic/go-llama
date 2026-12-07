@@ -16,7 +16,7 @@ Downloads a model into the cache, by `name`: a common model's path, or a URL of 
 
 With `load`, the model is also loaded into memory by its engine. It's unloaded once it's been idle for longer than `keep_alive`, such as `5m`, or never when that's empty.
 
-When `text/event-stream` is accepted, the download's progress streams as `progress` events, then a `result` event with the model, or an `error` event.
+When the `Accept` header names `text/event-stream`, the download's progress streams as `progress` events, then a `result` event with the model, or an `error` event.
 
 ### GET /model/{path}
 
