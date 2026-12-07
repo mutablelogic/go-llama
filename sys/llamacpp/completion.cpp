@@ -15,7 +15,25 @@
 #include <vector>
 
 // Forward declaration of the Go callback
-extern "C" bool goTokenCallback(void *handle, const char *token);
+// Forward declarations of the Go callbacks, which take a cgo.Handle
+extern "C" bool goTokenCallback(uintptr_t handle, const char *token);
+extern "C" bool goAbortCallback(uintptr_t handle);
+
+static bool abort_callback(void *data) {
+  return goAbortCallback(reinterpret_cast<uintptr_t>(data));
+}
+
+extern "C" void llama_go_completion_set_abort(void *ctx, uintptr_t handle) {
+  if (!ctx) {
+    return;
+  }
+  llama_context *lctx = static_cast<llama_context *>(ctx);
+  if (handle) {
+    llama_set_abort_callback(lctx, abort_callback, reinterpret_cast<void *>(handle));
+  } else {
+    llama_set_abort_callback(lctx, nullptr, nullptr);
+  }
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 // DEFAULT PARAMETERS
@@ -38,7 +56,8 @@ extern "C" llama_go_completion_params llama_go_completion_default_params() {
   params.stop_words_count = 0;
   params.stop_words = nullptr;
   params.enable_prefix_caching = false;
-  params.callback_handle = nullptr;
+  params.callback_handle = 0;
+  params.abort_handle = 0;
 
   return params;
 }
@@ -150,6 +169,14 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
     }
 
     stage = 6;
+    // Stop before the prompt if already aborted
+    if (gen_params->abort_handle && goAbortCallback(gen_params->abort_handle)) {
+      llama_go_batch_free(batch);
+      llama_go_sampler_free(sampler);
+      llama_go_set_error("aborted");
+      return nullptr;
+    }
+
     // Decode prompt
     llama_go_batch_clear(batch);
     for (int32_t i = 0; i < n_prompt; i++) {
@@ -173,6 +200,9 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
     last_needed = 0;
 
     for (int32_t i = 0; i < max_tokens; i++) {
+      if (gen_params->abort_handle && goAbortCallback(gen_params->abort_handle)) {
+        break;
+      }
       stage = 8;
       // Sample next token
       int32_t new_token = llama_go_sampler_sample(sampler, ctx_handle, -1);

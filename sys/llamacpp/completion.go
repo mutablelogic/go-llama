@@ -5,15 +5,13 @@ package llamacpp
 #include "llama.h"
 #include <stdbool.h>
 #include <stdlib.h>
-
-extern bool goAbortCallback(void* handle);
 */
 import "C"
 import (
 	"context"
 	"errors"
+	"runtime/cgo"
 	"strings"
-	"sync"
 	"unsafe"
 )
 
@@ -56,174 +54,40 @@ func DefaultCompletionOptions() CompletionOptions {
 ///////////////////////////////////////////////////////////////////////////////
 // C++ CALLBACK BRIDGE
 
-// Global callback registry
-var (
-	callbackRegistry = make(map[uintptr]func(string) bool)
-	callbackCounter  uintptr
-	callbackMutex    sync.Mutex
-
-	abortRegistry = make(map[uintptr]context.Context)
-	abortCounter  uintptr
-	abortMutex    sync.Mutex
-)
+// Callbacks receive a cgo.Handle to the Go value, as an integer, so no Go
+// pointer is passed to C
 
 //export goTokenCallback
-func goTokenCallback(handle unsafe.Pointer, token *C.char) C.bool {
-	if handle == nil {
+func goTokenCallback(handle C.uintptr_t, token *C.char) C.bool {
+	if handle == 0 {
 		return C.bool(true)
 	}
-
-	callbackMutex.Lock()
-	callback := callbackRegistry[uintptr(handle)]
-	callbackMutex.Unlock()
-
-	if callback == nil {
+	callback, ok := cgo.Handle(handle).Value().(func(string) bool)
+	if !ok || callback == nil {
 		return C.bool(true)
 	}
-
-	tokenStr := C.GoString(token)
-	return C.bool(callback(tokenStr))
-}
-
-func registerCallback(cb func(string) bool) uintptr {
-	callbackMutex.Lock()
-	defer callbackMutex.Unlock()
-
-	callbackCounter++
-	handle := callbackCounter
-	callbackRegistry[handle] = cb
-	return handle
-}
-
-func unregisterCallback(handle uintptr) {
-	callbackMutex.Lock()
-	defer callbackMutex.Unlock()
-	delete(callbackRegistry, handle)
+	return C.bool(callback(C.GoString(token)))
 }
 
 //export goAbortCallback
-func goAbortCallback(handle unsafe.Pointer) C.bool {
-	if handle == nil {
+func goAbortCallback(handle C.uintptr_t) C.bool {
+	if handle == 0 {
 		return C.bool(false)
 	}
-
-	abortMutex.Lock()
-	ctx := abortRegistry[uintptr(handle)]
-	abortMutex.Unlock()
-
-	if ctx == nil {
+	ctx, ok := cgo.Handle(handle).Value().(context.Context)
+	if !ok || ctx == nil {
 		return C.bool(false)
 	}
-
-	select {
-	case <-ctx.Done():
-		return C.bool(true)
-	default:
-		return C.bool(false)
-	}
-}
-
-func registerAbortContext(ctx context.Context) uintptr {
-	abortMutex.Lock()
-	defer abortMutex.Unlock()
-
-	abortCounter++
-	handle := abortCounter
-	abortRegistry[handle] = ctx
-	return handle
-}
-
-func unregisterAbortContext(handle uintptr) {
-	abortMutex.Lock()
-	defer abortMutex.Unlock()
-	delete(abortRegistry, handle)
+	return C.bool(ctx.Err() != nil)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // TEXT GENERATION
 
 // CompleteNative generates text completion using the C++ generation loop
-// This minimizes CGO overhead by keeping the entire generation loop in C++
 func (ctx *Context) CompleteNative(prompt string, opts CompletionOptions) (string, error) {
-	if ctx.handle == nil {
-		return "", ErrInvalidContext
-	}
-
-	if ctx.model == nil || ctx.model.handle == nil {
-		return "", ErrInvalidModel
-	}
-
-	// Set up default options
-	if opts.MaxTokens <= 0 {
-		opts.MaxTokens = DefaultCompletionOptions().MaxTokens
-	}
-
-	// Register callback if provided
-	var callbackHandle uintptr
-	if opts.OnToken != nil {
-		callbackHandle = registerCallback(opts.OnToken)
-		defer unregisterCallback(callbackHandle)
-	}
-
-	// Register abort callback if provided
-	var abortHandle uintptr
-	if opts.AbortContext != nil {
-		abortHandle = registerAbortContext(opts.AbortContext)
-		cCtx := (*C.struct_llama_context)(ctx.handle)
-		C.llama_set_abort_callback(cCtx, (C.ggml_abort_callback)(C.goAbortCallback), unsafe.Pointer(abortHandle))
-		defer func() {
-			C.llama_set_abort_callback(cCtx, nil, nil)
-			unregisterAbortContext(abortHandle)
-		}()
-	}
-
-	// Convert SamplerParams to C struct
-	cParams := C.llama_go_completion_default_params()
-	cParams.seed = C.uint32_t(opts.SamplerParams.Seed)
-	cParams.temperature = C.float(opts.SamplerParams.Temperature)
-	cParams.top_k = C.int32_t(opts.SamplerParams.TopK)
-	cParams.top_p = C.float(opts.SamplerParams.TopP)
-	cParams.min_p = C.float(opts.SamplerParams.MinP)
-	cParams.repeat_penalty = C.float(opts.SamplerParams.RepeatPenalty)
-	cParams.repeat_last_n = C.int32_t(opts.SamplerParams.RepeatLastN)
-	cParams.frequency_penalty = C.float(opts.SamplerParams.FrequencyPenalty)
-	cParams.presence_penalty = C.float(opts.SamplerParams.PresencePenalty)
-	cParams.max_tokens = C.int32_t(opts.MaxTokens)
-	cParams.enable_prefix_caching = C.bool(opts.EnablePrefixCaching)
-
-	// Convert stop words to C array
-	var cStopWords **C.char
-	if len(opts.StopWords) > 0 {
-		cStopWords = (**C.char)(C.malloc(C.size_t(len(opts.StopWords)+1) * C.size_t(unsafe.Sizeof(uintptr(0)))))
-		defer C.free(unsafe.Pointer(cStopWords))
-
-		stopWordsSlice := (*[1 << 30]*C.char)(unsafe.Pointer(cStopWords))[: len(opts.StopWords)+1 : len(opts.StopWords)+1]
-		for i, word := range opts.StopWords {
-			stopWordsSlice[i] = C.CString(word)
-			defer C.free(unsafe.Pointer(stopWordsSlice[i]))
-		}
-		stopWordsSlice[len(opts.StopWords)] = nil
-		cParams.stop_words = cStopWords
-		cParams.stop_words_count = C.int32_t(len(opts.StopWords))
-	}
-
-	// Set callback handle if provided
-	if callbackHandle != 0 {
-		cParams.callback_handle = unsafe.Pointer(callbackHandle)
-	}
-
-	// Convert prompt to C string
-	cPrompt := C.CString(prompt)
-	defer C.free(unsafe.Pointer(cPrompt))
-
-	// Call C++ generation function
-	cResult := C.llama_go_completion_generate(ctx.handle, ctx.model.handle, cPrompt, &cParams)
-	if cResult == nil {
-		return "", getLastError()
-	}
-	defer C.llama_go_completion_free_result(cResult)
-
-	return C.GoString(cResult.text), nil
+	text, _, err := ctx.CompleteNativeWithStopInfo(prompt, opts)
+	return text, err
 }
 
 // CompleteNativeWithStopInfo generates text completion and returns whether a stop sequence was hit
@@ -242,21 +106,21 @@ func (ctx *Context) CompleteNativeWithStopInfo(prompt string, opts CompletionOpt
 	}
 
 	// Register callback if provided
-	var callbackHandle uintptr
+	var callbackHandle cgo.Handle
 	if opts.OnToken != nil {
-		callbackHandle = registerCallback(opts.OnToken)
-		defer unregisterCallback(callbackHandle)
+		callbackHandle = cgo.NewHandle(opts.OnToken)
+		defer callbackHandle.Delete()
 	}
 
-	// Register abort callback if provided
-	var abortHandle uintptr
+	// Register abort callback if provided: checked between tokens, and
+	// during a decode by the CPU backend
+	var abortHandle cgo.Handle
 	if opts.AbortContext != nil {
-		abortHandle = registerAbortContext(opts.AbortContext)
-		cCtx := (*C.struct_llama_context)(ctx.handle)
-		C.llama_set_abort_callback(cCtx, (C.ggml_abort_callback)(C.goAbortCallback), unsafe.Pointer(abortHandle))
+		abortHandle = cgo.NewHandle(opts.AbortContext)
+		C.llama_go_completion_set_abort(ctx.handle, C.uintptr_t(abortHandle))
 		defer func() {
-			C.llama_set_abort_callback(cCtx, nil, nil)
-			unregisterAbortContext(abortHandle)
+			C.llama_go_completion_set_abort(ctx.handle, 0)
+			abortHandle.Delete()
 		}()
 	}
 
@@ -291,9 +155,8 @@ func (ctx *Context) CompleteNativeWithStopInfo(prompt string, opts CompletionOpt
 	}
 
 	// Set callback handle if provided
-	if callbackHandle != 0 {
-		cParams.callback_handle = unsafe.Pointer(callbackHandle)
-	}
+	cParams.callback_handle = C.uintptr_t(callbackHandle)
+	cParams.abort_handle = C.uintptr_t(abortHandle)
 
 	// Convert prompt to C string
 	cPrompt := C.CString(prompt)
@@ -301,14 +164,33 @@ func (ctx *Context) CompleteNativeWithStopInfo(prompt string, opts CompletionOpt
 
 	// Call C++ generation function
 	cResult := C.llama_go_completion_generate(ctx.handle, ctx.model.handle, cPrompt, &cParams)
+
+	// When aborted, return the text so far with the context's error
+	var abortErr error
+	if opts.AbortContext != nil {
+		abortErr = opts.AbortContext.Err()
+	}
 	if cResult == nil {
+		if abortErr != nil {
+			return "", false, abortErr
+		}
 		return "", false, getLastError()
 	}
 	defer C.llama_go_completion_free_result(cResult)
 
 	text := C.GoString(cResult.text)
-	stopWordHit := bool(cResult.stop_word_hit)
-	return text, stopWordHit, nil
+	if abortErr != nil {
+		return text, false, abortErr
+	}
+	return text, bool(cResult.stop_word_hit), nil
+}
+
+// aborted returns ctx's error, nil if ctx is nil or not done
+func aborted(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
 }
 
 // Complete generates text completion for the given prompt
@@ -366,6 +248,9 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 	}
 	defer batch.Close()
 
+	if err := aborted(opts.AbortContext); err != nil {
+		return "", err
+	}
 	if err := batch.Decode(ctx); err != nil {
 		return "", err
 	}
@@ -375,6 +260,9 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 	nPast := len(tokens)
 
 	for i := 0; i < maxTokens; i++ {
+		if err := aborted(opts.AbortContext); err != nil {
+			return result.String(), err
+		}
 		// Sample next token
 		newToken, err := sampler.Sample(ctx, -1)
 		if err != nil {

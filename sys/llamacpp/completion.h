@@ -29,8 +29,10 @@ struct llama_go_completion_params {
   // Options
   bool enable_prefix_caching;
 
-  // Callback
-  void *callback_handle;
+  // Callbacks: Go cgo.Handles, 0 for none. The abort handle is checked
+  // before each token, as only the CPU backend checks it during a decode
+  uintptr_t callback_handle;
+  uintptr_t abort_handle;
 };
 
 // Completion result with generation info
@@ -54,6 +56,9 @@ llama_go_completion_generate(void *ctx_handle, void *model_handle,
 
 // Free result from generation
 void llama_go_completion_free_result(struct llama_go_completion_result *result);
+
+// Sets ctx's abort callback to ask Go, with a cgo.Handle; 0 removes it
+void llama_go_completion_set_abort(void *ctx, uintptr_t handle);
 
 #ifdef __cplusplus
 }
