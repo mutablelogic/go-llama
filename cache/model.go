@@ -104,6 +104,9 @@ func (m *Manager) LoadModel(ctx context.Context, url string, fn ProgressFn) (_ *
 		return file.Name == src.file
 	})
 	model.Files = append(model.Files, schema.ModelFile{Name: src.file, Size: size, Type: fileType, URL: src.url.String()})
+	if model.Family == "" && fileType == schema.FileModel {
+		model.Family = ggufFamily(filepath.Join(dir, src.file))
+	}
 	if err := m.writeManifest(dir, model); err != nil {
 		return nil, err
 	}
@@ -293,8 +296,9 @@ func commonFileType(src *source) schema.FileType {
 	return schema.FileModel
 }
 
-// withCommon sets a cached model's description, family and capabilities
-// from the common model, when it's one and they aren't set
+// withCommon sets a cached model's description and capabilities from the
+// common model, when it's one and they aren't set, and its family, which is
+// the common model's rather than the one in its file
 func withCommon(model, common *schema.Model) {
 	if common == nil {
 		return
@@ -302,7 +306,7 @@ func withCommon(model, common *schema.Model) {
 	if model.Description == "" {
 		model.Description = common.Description
 	}
-	if model.Family == "" {
+	if common.Family != "" {
 		model.Family = common.Family
 	}
 	if len(model.Capabilities) == 0 {

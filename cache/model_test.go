@@ -46,6 +46,32 @@ func (fn roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
 	return fn(r)
 }
 
+// hfManager returns a manager of a new directory, whose requests to Hugging
+// Face, or anywhere, get the file at path
+func hfManager(t *testing.T, path string) *cache.Manager {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, path)
+	}))
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithClientOpts(client.OptTransport(func(http.RoundTripper) http.RoundTripper {
+		return roundTripper(func(r *http.Request) (*http.Response, error) {
+			r = r.Clone(r.Context())
+			r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
+			return http.DefaultTransport.RoundTrip(r)
+		})
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { manager.Close() })
+	return manager
+}
+
 // newManager returns a manager of a new directory
 func newManager(t *testing.T) *cache.Manager {
 	t.Helper()
@@ -304,28 +330,7 @@ func Test_LoadModel_011(t *testing.T) {
 	// A common model's file has the common model's type, such as Silero's,
 	// which is vad
 	assert := assert.New(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, testModel)
-	}))
-	t.Cleanup(srv.Close)
-	target, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Send the requests to Hugging Face to the test server
-	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithClientOpts(client.OptTransport(func(http.RoundTripper) http.RoundTripper {
-		return roundTripper(func(r *http.Request) (*http.Response, error) {
-			r = r.Clone(r.Context())
-			r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
-			return http.DefaultTransport.RoundTrip(r)
-		})
-	})))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { manager.Close() })
-
+	manager := hfManager(t, testModel)
 	model, err := manager.LoadModel(context.Background(), "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin", nil)
 	if !assert.NoError(err) {
 		t.FailNow()
@@ -333,6 +338,27 @@ func Test_LoadModel_011(t *testing.T) {
 	assert.Equal("Silero VAD", model.Family)
 	if assert.Len(model.Files, 1) {
 		assert.Equal(schema.FileVAD, model.Files[0].Type)
+	}
+}
+
+func Test_LoadModel_012(t *testing.T) {
+	// A model's family is its GGUF file's base name, or name, or the common
+	// model's, which is curated, when it's one of them
+	for _, test := range []struct {
+		file, url, family string
+	}{
+		{"../testdata/all-MiniLM-L6-v2-Q4_K_M.gguf", "https://example.com/org/repo/all-MiniLM-L6-v2-Q4_K_M.gguf", "all-MiniLM-L6-v2"},
+		{testModel, "https://example.com/org/repo/stories-Q8_0.gguf", "llama"},
+		{"../testdata/jfk.wav", "https://example.com/org/repo/ggml-tiny.bin", ""},
+		{testModel, "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf", "Qwen3"},
+	} {
+		t.Run(test.url, func(t *testing.T) {
+			manager := hfManager(t, test.file)
+			model, err := manager.LoadModel(context.Background(), test.url, nil)
+			if assert.NoError(t, err) {
+				assert.Equal(t, test.family, model.Family)
+			}
+		})
 	}
 }
 
