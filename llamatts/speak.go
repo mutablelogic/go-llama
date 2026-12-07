@@ -16,6 +16,11 @@ import (
 
 var _ llama.Speaker = (*Model)(nil)
 
+// maxContext is the most positions of a request's context, which keeps its
+// memory bounded: a model trained with more, such as Qwen3-TTS, with
+// 32768, would need gigabytes for each request. It's minutes of speech.
+const maxContext = 4096
+
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
@@ -79,8 +84,10 @@ func (m *Model) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.V
 		defer func() { err = errors.Join(err, voice.Close()) }()
 	}
 
-	// A context and sampler for this request
+	// A context and sampler for this request, whose context is the model's,
+	// rather than llama.cpp's default, which is too short for long speech
 	contextParams := sys.DefaultContextParams()
+	contextParams.NCtx = contextSize(m.model.NCtxTrain())
 	contextParams.Embeddings = true
 	lctx, err := sys.NewContext(m.model, contextParams)
 	if err != nil {
@@ -120,4 +127,13 @@ func (m *Model) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.V
 		result.Duration = float64(result.Samples) / float64(result.SampleRate)
 	}
 	return result, nil
+}
+
+// contextSize returns the positions of a request's context: the model's
+// trained context, at most maxContext, or maxContext when it isn't known
+func contextSize(train int32) uint32 {
+	if train <= 0 {
+		return maxContext
+	}
+	return uint32(min(train, maxContext))
 }
