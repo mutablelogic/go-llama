@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 
 	// Packages
 	client "github.com/mutablelogic/go-client"
@@ -23,11 +24,12 @@ import (
 
 // Manager keeps models and voices in a directory. It's safe to use concurrently.
 type Manager struct {
-	mu     sync.RWMutex
-	locks  locks // Locks on models' paths, while they download
-	path   string
-	tracer trace.Tracer
-	client *client.Client // Downloads models
+	mu      sync.RWMutex
+	locks   locks       // Locks on models' paths, while they download
+	running atomic.Bool // True while Run runs
+	path    string
+	tracer  trace.Tracer
+	client  *client.Client // Downloads models
 }
 
 ///////////////////////////////////////////////////////////////////////////////

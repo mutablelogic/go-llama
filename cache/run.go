@@ -9,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	// Packages
+	llama "github.com/mutablelogic/go-llama"
 )
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -31,11 +34,16 @@ const (
 
 // Run prunes the cache when it starts, and every PruneInterval, until the
 // context is cancelled, when it returns nil. Errors are logged with the
-// logger, or aren't when it's nil.
+// logger, or aren't when it's nil. Returns ErrConflict when it's running
+// already.
 func (m *Manager) Run(ctx context.Context, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
+	if !m.running.CompareAndSwap(false, true) {
+		return llama.ErrConflict.With("cache is running already")
+	}
+	defer m.running.Store(false)
 	ticker := time.NewTicker(PruneInterval)
 	defer ticker.Stop()
 	for {
@@ -48,6 +56,12 @@ func (m *Manager) Run(ctx context.Context, logger *slog.Logger) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// Running returns true while the cache runs, once Run, which is started in
+// a goroutine, has started, and until it stops
+func (m *Manager) Running() bool {
+	return m.running.Load()
 }
 
 ///////////////////////////////////////////////////////////////////////////////

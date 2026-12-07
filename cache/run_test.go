@@ -12,6 +12,7 @@ import (
 	"time"
 
 	// Packages
+	llama "github.com/mutablelogic/go-llama"
 	assert "github.com/stretchr/testify/assert"
 )
 
@@ -239,4 +240,22 @@ func Test_Run_001(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 	cancel()
 	assert.NoError(t, <-done)
+}
+
+func Test_Run_002(t *testing.T) {
+	// Run returns ErrConflict when it's running already, and Running is
+	// true while it runs
+	assert := assert.New(t)
+	manager := newManager(t)
+	assert.False(manager.Running())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- manager.Run(ctx, nil) }()
+	assert.Eventually(manager.Running, time.Second, 10*time.Millisecond)
+	assert.ErrorIs(manager.Run(context.Background(), nil), llama.ErrConflict)
+
+	cancel()
+	assert.NoError(<-done)
+	assert.False(manager.Running())
 }
