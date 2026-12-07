@@ -206,9 +206,18 @@ func Test_LoadModel_006(t *testing.T) {
 		}
 		return model
 	}
+	start := time.Now()
 	forever := load("forever-Q8_0.gguf", 0)
 	short := load("short-Q8_0.gguf", time.Minute)
 	long := load("long-Q8_0.gguf", time.Hour)
+
+	// Each expires after its keep-alive, except the model kept loaded
+	assert.Zero(forever.ExpiresAt)
+	assert.WithinDuration(start.Add(time.Minute), short.ExpiresAt, 2*time.Second)
+	assert.WithinDuration(start.Add(time.Hour), long.ExpiresAt, 2*time.Second)
+	if model, err := manager.GetModel(context.Background(), short.Path); assert.NoError(err) {
+		assert.Equal(short.ExpiresAt, model.ExpiresAt)
+	}
 
 	// Nothing is idle yet
 	unloaded, err := manager.UnloadIdle(time.Now())
@@ -222,11 +231,14 @@ func Test_LoadModel_006(t *testing.T) {
 	assert.Equal(int32(1), e.unloads.Load())
 	if model, err := manager.GetModel(context.Background(), short.Path); assert.NoError(err) {
 		assert.Equal(schema.ModelCached, model.Status)
+		assert.Zero(model.ExpiresAt)
 	}
 
 	// Loaded again, with a minute's keep-alive, the long model isn't idle
 	// after thirty seconds
-	load("long-Q8_0.gguf", time.Minute)
+	if model := load("long-Q8_0.gguf", time.Minute); assert.NotZero(model.ExpiresAt) {
+		assert.WithinDuration(time.Now().Add(time.Minute), model.ExpiresAt, 2*time.Second)
+	}
 	unloaded, err = manager.UnloadIdle(time.Now().Add(30 * time.Second))
 	assert.NoError(err)
 	assert.Empty(unloaded)

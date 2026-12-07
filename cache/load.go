@@ -58,6 +58,7 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 			loaded.keepAlive, loaded.used = keepAlive, time.Now()
 		}
 		m.loadedMu.Unlock()
+		m.withLoaded(model)
 		return model, nil
 	} else if model.Status != schema.ModelCached {
 		return nil, llama.ErrNotFound.Withf("model not in the cache: %q", model.Path)
@@ -77,7 +78,7 @@ func (m *Manager) LoadModel(ctx context.Context, name string, keepAlive time.Dur
 	m.loadedMu.Unlock()
 
 	// Return the model, which is loaded
-	model.Status = schema.ModelLoaded
+	m.withLoaded(model)
 	return model, nil
 }
 
@@ -173,11 +174,16 @@ func (m *Manager) unloadIdle(now time.Time) ([]string, error) {
 	return unloaded, result
 }
 
-// withLoaded sets a cached model's status to loaded, when it's loaded
+// withLoaded sets a cached model's status to loaded, when it's loaded, and
+// when it expires, which is when it's unloaded unless it's used, when it
+// has a keep-alive
 func (m *Manager) withLoaded(model *schema.Model) {
 	m.loadedMu.Lock()
 	defer m.loadedMu.Unlock()
-	if _, exists := m.loaded[model.Path]; exists {
+	if loaded, exists := m.loaded[model.Path]; exists {
 		model.Status = schema.ModelLoaded
+		if loaded.keepAlive > 0 {
+			model.ExpiresAt = loaded.used.Add(loaded.keepAlive).UTC().Truncate(time.Second)
+		}
 	}
 }

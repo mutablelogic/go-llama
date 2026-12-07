@@ -32,6 +32,7 @@ type Model struct {
 	Variant      string      `json:"variant,omitempty" readonly:"" help:"Variant of the repository, such as a quantization, or empty when it has one" example:"Q8_0"`
 	Files        []ModelFile `json:"files,omitempty" readonly:"" help:"Files of the model"`
 	CreatedAt    time.Time   `json:"created_at,omitzero" readonly:"" help:"When the model was added to the cache"`
+	ExpiresAt    time.Time   `json:"expires_at,omitzero" readonly:"" help:"When the model, which is loaded, is unloaded unless it's used, or empty when it's kept loaded"`
 }
 
 // ModelFile is a file of a model, in its directory
