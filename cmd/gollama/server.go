@@ -25,7 +25,7 @@ type ServerCommands struct {
 }
 
 type RunServer struct {
-	Cache cachecmd.Flags `embed:"" prefix:"cache."`
+	Cache cachecmd.Flags `embed:""`
 	servercmd.RunServer
 }
 
@@ -36,7 +36,7 @@ type RunServer struct {
 // until it's stopped
 func (runner *RunServer) Run(ctx server.Cmd) error {
 	ctx.Logger().InfoContext(ctx.Context(), "starting server", "name", ctx.Name(), "version", ctx.Version())
-	return runner.Cache.WithCache(ctx, &runner.RunServer, func(ctx server.Cmd, _ *cache.Manager) error {
+	return runner.Cache.WithCacheManager(ctx, &runner.RunServer, func(ctx server.Cmd, _ *cache.Manager) error {
 		return runner.RunServer.Run(ctx)
 	})
 }

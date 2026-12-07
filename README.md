@@ -43,11 +43,9 @@ Set `PREFIX` to install them elsewhere, or to use libraries already installed, s
 - **macOS:** Metal is built in.
 - Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
 
-Build the server with `make build`, then run it with a cache directory which exists:
-
-~~~bash
-build/gollama run --cache.path ~/models
-~~~
+Build the server with `make build`, then run it with `build/gollama run`. Models and voices are kept in
+the user's cache folder, or in `--path` (`$LLAMA_CACHE`), which must exist. Turn engines off with
+`--no-llamacpp`, `--no-llamatts`, `--no-whisper` or `--no-parakeet`.
 
 `make client` builds `gollama` without the server, which needs none of the libraries.
 
