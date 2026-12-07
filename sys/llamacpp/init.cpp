@@ -13,8 +13,12 @@ static std::mutex g_init_mutex;
 static std::once_flag g_backends_once;
 static std::atomic<bool> g_initialized{false};
 
+// Exported from init.go: loads the backends through sys/ggml, so llama,
+// whisper and parakeet share one guard around ggml's unlocked registry
+extern "C" void goLoadBackends(void);
+
 extern "C" void llama_go_load_backends(void) {
-    std::call_once(g_backends_once, ggml_backend_load_all);
+    std::call_once(g_backends_once, goLoadBackends);
 }
 
 extern "C" void llama_go_init(void) {

@@ -9,13 +9,14 @@ ARCH ?= $(shell arch | tr A-Z a-z | sed 's/x86_64/amd64/' | sed 's/i386/amd64/' 
 OS ?= $(shell uname | tr A-Z a-z)
 VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
 
-# Paths for building. ggml and llama.cpp are built by the docker-cudaml
+# Paths for building. ggml, llama.cpp and whisper.cpp are built by the docker-cudaml
 # submodule, at the versions it pins, and installed to PREFIX
 BUILD_DIR ?= build
 PREFIX ?= $(BUILD_DIR)/install
 override PREFIX := $(abspath $(PREFIX))
 CUDAML := third_party/docker-cudaml
 export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
+LIBS_PC := $(PREFIX)/lib/pkgconfig/llama.pc $(PREFIX)/lib/pkgconfig/whisper.pc
 ifeq ($(OS),linux)
 export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-rpath,$(PREFIX)/lib
 endif
@@ -47,7 +48,7 @@ endif
 # BUILD
 
 # Make go-llama (includes server run command)
-go-llama: $(PREFIX)/lib/pkgconfig/llama.pc
+go-llama: $(LIBS_PC)
 	@echo "Building go-llama"
 	@${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/go-llama ./cmd/go-llama
 
@@ -59,16 +60,21 @@ go-llama-client:
 #####################################################################
 # LIBRARIES
 
-# Build ggml and llama.cpp with docker-cudaml, and install them to PREFIX.
+# Build ggml, llama.cpp and whisper.cpp (with parakeet) with docker-cudaml, and install them to PREFIX.
 # Backends are detected (CUDA, Vulkan; Metal on macOS) and can be set
 # with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on. Build and install
 # are separate makes, so -j never installs before the build has finished
 libs: submodule
-	@$(MAKE) -C $(CUDAML) ggml llama PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
+	@$(MAKE) -C $(CUDAML) ggml llama whisper PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 	@$(MAKE) -C $(CUDAML) install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-$(PREFIX)/lib/pkgconfig/llama.pc:
+# One libs build makes every file in LIBS_PC. They are chained, so make -j
+# runs it once: each later file is only built if the first build missed it
+$(firstword $(LIBS_PC)):
 	@$(MAKE) libs
+
+$(wordlist 2,$(words $(LIBS_PC)),$(LIBS_PC)): $(firstword $(LIBS_PC))
+	@test -f $@ || $(MAKE) libs
 
 #####################################################################
 # DOCKER
@@ -104,17 +110,17 @@ test: test-sys test-pkg
 
 # Test llamacpp bindings
 # Note: -p 1 is required because llama.cpp with Metal uses shared GPU state that isn't thread-safe
-test-sys: $(PREFIX)/lib/pkgconfig/llama.pc
+test-sys: $(LIBS_PC)
 	@echo "Running tests (sys)"
 	@${GO} test -p 1 ${TEST_FLAGS} ./sys/...
 
 # Test pkg (higher-level APIs)
-test-pkg: $(PREFIX)/lib/pkgconfig/llama.pc
+test-pkg: $(LIBS_PC)
 	@echo "Running tests (pkg)"
 	@${GO} test ${TEST_FLAGS} ./pkg/llamacpp/...
 
 # Run tests with verbose output
-test-v: $(PREFIX)/lib/pkgconfig/llama.pc
+test-v: $(LIBS_PC)
 	@echo "Running tests (verbose)"
 	@${GO} test -p 1 ${TEST_FLAGS} -v ./sys/llamacpp/...
 
