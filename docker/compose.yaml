@@ -1,0 +1,47 @@
+# gollama, with one service for each kind of GPU: pick it with a profile
+#
+#   docker compose --profile nvidia up -d   # NVIDIA, amd64 or arm64 servers
+#   docker compose --profile vulkan up -d   # Intel, AMD and other Vulkan GPUs
+#   docker compose --profile jetson up -d   # Jetson Orin on JetPack 6
+#   docker compose --profile cpu up -d      # no GPU
+#
+# Models and voices are kept in the gollama volume. The API is on port 8084.
+
+x-gollama: &gollama
+  image: ghcr.io/mutablelogic/gollama:${GOLLAMA_VERSION:-latest}
+  restart: unless-stopped
+  ports:
+    - "${GOLLAMA_PORT:-8084}:8084"
+  volumes:
+    - gollama:/var/lib/gollama
+
+services:
+  nvidia:
+    <<: *gollama
+    profiles: [nvidia]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  vulkan:
+    <<: *gollama
+    profiles: [vulkan]
+    devices:
+      - /dev/dri:/dev/dri
+
+  jetson:
+    <<: *gollama
+    profiles: [jetson]
+    image: ghcr.io/mutablelogic/gollama:${GOLLAMA_VERSION:-latest}-jetson
+    runtime: nvidia
+
+  cpu:
+    <<: *gollama
+    profiles: [cpu]
+
+volumes:
+  gollama:

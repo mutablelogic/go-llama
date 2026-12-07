@@ -14,6 +14,26 @@ Go bindings for [llama.cpp](https://github.com/ggml-org/llama.cpp) and
 The model store, HTTP server and CLI were removed while they're redesigned around all of these.
 [docs/pkg.md](docs/pkg.md) describes what they did.
 
+## Docker
+
+`ghcr.io/mutablelogic/gollama` runs the server on docker-cudaml's `ml-rt` image. The GPU backend is
+picked at runtime: CUDA, else Vulkan, else the best CPU variant.
+
+~~~bash
+# NVIDIA (amd64, arm64 servers)
+docker run --gpus all -p 8084:8084 -v gollama:/var/lib/gollama ghcr.io/mutablelogic/gollama
+# Intel, AMD and other Vulkan GPUs
+docker run --device /dev/dri -p 8084:8084 -v gollama:/var/lib/gollama ghcr.io/mutablelogic/gollama
+# Jetson Orin on JetPack 6
+docker run --runtime nvidia -p 8084:8084 -v gollama:/var/lib/gollama ghcr.io/mutablelogic/gollama:latest-jetson
+~~~
+
+- Models and voices are in `/var/lib/gollama`; task files, such as audio, in `/var/cache/gollama`.
+- [docker/compose.yaml](docker/compose.yaml) has a service for each, picked with a profile:
+  `docker compose -f docker/compose.yaml --profile vulkan up -d`.
+- `make docker` builds the image from [docker/Dockerfile](docker/Dockerfile) for this machine's architecture, and `PLATFORM=jetson` for Jetson.
+- Releases build and push `<version>` and `latest` (amd64, arm64), and `<version>-jetson` and `latest-jetson`.
+
 ## Development
 
 ### Project Structure

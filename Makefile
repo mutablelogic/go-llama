@@ -47,6 +47,38 @@ client: go-dep
 	@CGO_ENABLED=0 ${GO} build -tags client ${BUILD_FLAGS} -o ${BUILD_DIR}/gollama ./cmd/gollama
 
 #####################################################################
+# DOCKER
+
+# The gollama image is built on docker-cudaml's ml-dev and runs on its ml-rt,
+# at the submodule's tag. PLATFORM is generic (amd64, arm64: CUDA, Vulkan,
+# CPU) or jetson (arm64: CUDA on JetPack 6)
+DOCKER ?= $(shell which docker)
+DOCKER_REGISTRY ?= ghcr.io/mutablelogic
+DOCKER_BUILD_FLAGS ?=
+ML_REGISTRY ?= ghcr.io/mutablelogic
+PLATFORM ?= generic
+ARCH ?= $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
+VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always))
+ML_VERSION = $(patsubst v%,%,$(shell git -C $(CUDAML) describe --tags))
+GO_VERSION = $(shell sed -n 's/^go //p' go.mod)
+TAG_SUFFIX = $(if $(filter jetson,$(PLATFORM)),jetson-$(ARCH),$(ARCH))
+DOCKER_IMAGE = $(DOCKER_REGISTRY)/gollama:$(VERSION)-$(TAG_SUFFIX)
+
+# Build the image, and check gollama runs in it, with its libraries
+docker: submodule docker-dep
+	@echo "Build $(DOCKER_IMAGE)"
+	@$(DOCKER) buildx build --platform linux/$(ARCH) --load $(DOCKER_BUILD_FLAGS) \
+	  --build-arg ML_REGISTRY=$(ML_REGISTRY) \
+	  --build-arg ML_TAG=$(ML_VERSION)-$(TAG_SUFFIX) \
+	  --build-arg GO_VERSION=$(GO_VERSION) \
+	  --build-arg VERSION=$(VERSION) \
+	  -f docker/Dockerfile -t $(DOCKER_IMAGE) .
+	@$(DOCKER) run --rm $(DOCKER_IMAGE) --help > /dev/null
+
+docker-push: docker
+	@$(DOCKER) push $(DOCKER_IMAGE)
+
+#####################################################################
 # LIBRARIES
 
 # Build ggml, llama.cpp and whisper.cpp (with parakeet) with docker-cudaml, and install them to PREFIX.
@@ -94,7 +126,7 @@ race-test: go-dep $(LIBS_PC)
 #####################################################################
 # THIRD PARTY DEPENDENCIES
 
-.PHONY: build client libs test vet unit-test race-test tidy submodule submodule-clean cmake-dep git-dep go-dep clean
+.PHONY: build client docker docker-push docker-dep libs test vet unit-test race-test tidy submodule submodule-clean cmake-dep git-dep go-dep clean
 
 # Submodule checkout, at the pinned commits
 submodule: git-dep
@@ -114,6 +146,10 @@ cmake-dep:
 # Check for git
 git-dep:
 	@test -f "${GIT}" && test -x "${GIT}"  || (echo "Missing git binary" && exit 1)
+
+# Check for docker
+docker-dep:
+	@test -f "${DOCKER}" && test -x "${DOCKER}"  || (echo "Missing docker binary" && exit 1)
 
 # Check for go
 go-dep:
