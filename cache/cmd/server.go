@@ -25,20 +25,19 @@ import (
 ///////////////////////////////////////////////////////////////////////////////
 // TYPES
 
-// Flags are the cache's directory, and which engines load its models
+// Flags are which engines load the cache's models
 type Flags struct {
-	Path     string `name:"path" env:"LLAMA_CACHE" type:"existingdir" help:"Directory of the cache's models and voices, which must be writable (default: the user's cache folder)"`
-	LlamaCpp bool   `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's chat, vision and embedding models"`
-	LlamaTTS bool   `name:"llamatts" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
-	Whisper  bool   `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
-	Parakeet bool   `name:"parakeet" default:"true" negatable:"" help:"Load parakeet's speech to text models"`
+	LlamaCpp bool `name:"llamacpp" default:"true" negatable:"" help:"Load llama.cpp's chat, vision and embedding models"`
+	LlamaTTS bool `name:"llamatts" default:"true" negatable:"" help:"Load llama.cpp's text to speech models"`
+	Whisper  bool `name:"whisper" default:"true" negatable:"" help:"Load whisper.cpp's speech to text models"`
+	Parakeet bool `name:"parakeet" default:"true" negatable:"" help:"Load parakeet's speech to text models"`
 }
 
 ///////////////////////////////////////////////////////////////////////////////
 // PUBLIC METHODS
 
 // WithCacheManager creates the engines which are on, and the cache, in the
-// directory, or the command's cache folder when there's none, with the
+// command's data folder, with the
 // command's tracer, and its client options for the cache's downloads, such
 // as logging them when it's debugging, registers the cache's HTTP API with the
 // server, when it isn't nil, and calls the function with the cache, and the
@@ -59,11 +58,9 @@ func (flags *Flags) WithCacheManager(ctx server.Cmd, runner *cmd.RunServer, fn f
 	for _, engine := range engines {
 		opts = append(opts, cache.WithEngine(engine))
 	}
-	path := flags.Path
-	if path == "" {
-		if path, err = ctx.CacheDir(); err != nil {
-			return err
-		}
+	path, err := ctx.DataDir()
+	if err != nil {
+		return err
 	}
 	manager, err := cache.New(ctx.Context(), path, opts...)
 	if err != nil {

@@ -29,6 +29,7 @@ The model store, HTTP server and CLI were removed while they're redesigned aroun
 - `task` queues tasks, such as transcriptions, and runs them in a pool of a number at once
 - `task/httphandler` is the task manager's HTTP API: list, get, cancel and delete tasks
 - `inference` makes tasks of requests, such as speaking text, which run the cache's models
+- `inference/httphandler` is its HTTP API, with the task manager's: speak text, and get the audio
 - `third_party/docker-cudaml` is a submodule which pins and builds ggml, llama.cpp and whisper.cpp
 
 ### Building
@@ -48,7 +49,8 @@ Set `PREFIX` to install them elsewhere, or to use libraries already installed, s
 - Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
 
 Build the server with `make build`, then run it with `build/gollama run`. Models and voices are kept in
-the user's cache folder, or in `--path` (`$LLAMA_CACHE`), which must exist. Turn engines off with
+the user's data folder, and files which tasks make, such as audio, in the user's cache folder, until the task is
+deleted. Turn engines off with
 `--no-llamacpp`, `--no-llamatts`, `--no-whisper` or `--no-parakeet`.
 
 `make client` builds `gollama` without the server, which needs none of the libraries. Both have the commands which
