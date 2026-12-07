@@ -3,10 +3,7 @@ package cache_test
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,58 +11,14 @@ import (
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
+	test "github.com/mutablelogic/go-llama/cache/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
-// engine is an engine for the tests, which counts its loads and unloads,
-// and fails to load when err is set
-type engine struct {
-	name     schema.Engine
-	wait     chan struct{} // Load waits for it, when it isn't nil, once loading is sent
-	loading  chan struct{}
-	err      error
-	loads    atomic.Int32
-	unloads  atomic.Int32
-	closeErr error
-}
-
-type instance struct {
-	engine *engine
-}
-
-func (e *engine) Name() schema.Engine {
-	return e.name
-}
-
-func (e *engine) Load(_ context.Context, model *schema.Model, dir string) (llama.Instance, error) {
-	if e.wait != nil {
-		e.loading <- struct{}{}
-		<-e.wait
-	}
-	if e.err != nil {
-		return nil, e.err
-	}
-	if _, err := os.Stat(filepath.Join(dir, model.File(schema.FileModel).Name)); err != nil {
-		return nil, err
-	}
-	e.loads.Add(1)
-	return &instance{engine: e}, nil
-}
-
-func (i *instance) Close() error {
-	i.engine.unloads.Add(1)
-	return i.engine.closeErr
-}
-
 // loadManager returns a manager with the engine
-func loadManager(t *testing.T, e *engine) *cache.Manager {
+func loadManager(t *testing.T, e *test.Engine) *cache.Manager {
 	t.Helper()
-	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(e))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { manager.Close() })
-	return manager
+	return test.NewManager(t, cache.WithEngine(e))
 }
 
 func Test_WithEngine_001(t *testing.T) {
@@ -73,7 +26,7 @@ func Test_WithEngine_001(t *testing.T) {
 	assert := assert.New(t)
 	_, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(nil))
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
-	_, err = cache.New(context.Background(), t.TempDir(), cache.WithEngine(&engine{name: schema.EngineLlamaCpp}), cache.WithEngine(&engine{name: schema.EngineLlamaCpp}))
+	_, err = cache.New(context.Background(), t.TempDir(), cache.WithEngine(&test.Engine{Kind: schema.EngineLlamaCpp}), cache.WithEngine(&test.Engine{Kind: schema.EngineLlamaCpp}))
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 }
 
@@ -81,7 +34,7 @@ func Test_LoadModel_001(t *testing.T) {
 	// A model is downloaded, then loaded once, and is loaded until it's
 	// unloaded
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp}
 	srv, manager := server(t), loadManager(t, e)
 	url := srv.URL + "/org/repo/stories-Q8_0.gguf"
 
@@ -91,14 +44,14 @@ func Test_LoadModel_001(t *testing.T) {
 	}
 	assert.Equal(schema.ModelLoaded, model.Status)
 	assert.Equal(schema.EngineLlamaCpp, model.Engine)
-	assert.Equal(int32(1), e.loads.Load())
+	assert.Equal(1, e.Loads())
 
 	// Loaded again, by its URL, it isn't loaded twice
 	again, err := manager.LoadModel(context.Background(), url, 0, nil)
 	if assert.NoError(err) {
 		assert.Equal(model, again)
 	}
-	assert.Equal(int32(1), e.loads.Load())
+	assert.Equal(1, e.Loads())
 
 	// It's loaded, in GetModel and ListModels
 	got, err := manager.GetModel(context.Background(), model.Path)
@@ -119,7 +72,7 @@ func Test_LoadModel_001(t *testing.T) {
 	if assert.NoError(err) {
 		assert.Equal(schema.ModelCached, unloaded.Status)
 	}
-	assert.Equal(int32(1), e.unloads.Load())
+	assert.Equal(1, e.Unloads())
 	_, err = manager.UnloadModel(context.Background(), model.Path)
 	assert.ErrorIs(err, llama.ErrNotFound)
 	_, err = manager.DeleteModel(context.Background(), model.Path)
@@ -129,7 +82,7 @@ func Test_LoadModel_001(t *testing.T) {
 func Test_LoadModel_002(t *testing.T) {
 	// A model whose engine isn't added isn't loaded, though it's downloaded
 	assert := assert.New(t)
-	srv, manager := server(t), loadManager(t, &engine{name: schema.EngineWhisper})
+	srv, manager := server(t), loadManager(t, &test.Engine{Kind: schema.EngineWhisper})
 	_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
 	assert.ErrorIs(err, llama.ErrNotImplemented)
 	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{Status: schema.ModelCached})
@@ -141,10 +94,10 @@ func Test_LoadModel_002(t *testing.T) {
 func Test_LoadModel_003(t *testing.T) {
 	// The engine's error is returned, and the model isn't loaded
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp, err: errors.New("no memory")}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, Err: errors.New("no memory")}
 	srv, manager := server(t), loadManager(t, e)
 	_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
-	assert.ErrorIs(err, e.err)
+	assert.ErrorIs(err, e.Err)
 	list, err := manager.ListModels(context.Background(), schema.ModelListRequest{Status: schema.ModelLoaded})
 	if assert.NoError(err) {
 		assert.Empty(list.Body)
@@ -154,7 +107,7 @@ func Test_LoadModel_003(t *testing.T) {
 func Test_LoadModel_004(t *testing.T) {
 	// Concurrent loads of a model load it once
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp}
 	srv, manager := server(t), loadManager(t, e)
 	var wg sync.WaitGroup
 	for range 8 {
@@ -166,13 +119,13 @@ func Test_LoadModel_004(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	assert.Equal(int32(1), e.loads.Load())
+	assert.Equal(1, e.Loads())
 }
 
 func Test_LoadModel_005(t *testing.T) {
 	// Closing the manager unloads its models, and returns their errors
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp, closeErr: errors.New("busy")}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, CloseErr: errors.New("busy")}
 	srv := server(t)
 	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(e))
 	if err != nil {
@@ -183,15 +136,15 @@ func Test_LoadModel_005(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assert.ErrorIs(manager.Close(), e.closeErr)
-	assert.Equal(int32(2), e.unloads.Load())
+	assert.ErrorIs(manager.Close(), e.CloseErr)
+	assert.Equal(2, e.Unloads())
 	assert.NoError(manager.Close())
 }
 
 func Test_UnloadModel_001(t *testing.T) {
 	// A model which isn't loaded, or an invalid path, isn't unloaded
 	assert := assert.New(t)
-	manager := loadManager(t, &engine{name: schema.EngineLlamaCpp})
+	manager := loadManager(t, &test.Engine{Kind: schema.EngineLlamaCpp})
 	_, err := manager.UnloadModel(context.Background(), "org/repo/missing")
 	assert.ErrorIs(err, llama.ErrNotFound)
 	_, err = manager.UnloadModel(context.Background(), "../x")
@@ -202,7 +155,7 @@ func Test_LoadModel_006(t *testing.T) {
 	// A model idle for longer than its keep-alive is unloaded, unless it's
 	// zero, and a load or use of it resets its idle time
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp}
 	srv, manager := server(t), loadManager(t, e)
 	load := func(name string, keepAlive time.Duration) *schema.Model {
 		t.Helper()
@@ -234,7 +187,7 @@ func Test_LoadModel_006(t *testing.T) {
 	unloaded, err = manager.UnloadIdle(time.Now().Add(2 * time.Minute))
 	assert.NoError(err)
 	assert.Equal([]string{short.Path}, unloaded)
-	assert.Equal(int32(1), e.unloads.Load())
+	assert.Equal(1, e.Unloads())
 	if model, err := manager.GetModel(context.Background(), short.Path); assert.NoError(err) {
 		assert.Equal(schema.ModelCached, model.Status)
 		assert.Zero(model.ExpiresAt)
@@ -268,7 +221,7 @@ func Test_LoadModel_007(t *testing.T) {
 	// A negative keep-alive isn't valid, and an idle model whose lock is
 	// held, as it's loading or in use, isn't unloaded
 	assert := assert.New(t)
-	srv, manager := server(t), loadManager(t, &engine{name: schema.EngineLlamaCpp})
+	srv, manager := server(t), loadManager(t, &test.Engine{Kind: schema.EngineLlamaCpp})
 	_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", -time.Second, nil)
 	assert.ErrorIs(err, llama.ErrInvalidArgument)
 
@@ -290,7 +243,7 @@ func Test_LoadModel_008(t *testing.T) {
 	// A model which loads as the manager closes is unloaded, and a model
 	// isn't loaded once it's closed
 	assert := assert.New(t)
-	e := &engine{name: schema.EngineLlamaCpp, wait: make(chan struct{}), loading: make(chan struct{})}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, Wait: make(chan struct{}), Loading: make(chan struct{})}
 	srv := server(t)
 	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithEngine(e))
 	if err != nil {
@@ -301,12 +254,12 @@ func Test_LoadModel_008(t *testing.T) {
 		_, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
 		done <- err
 	}()
-	<-e.loading
+	<-e.Loading
 	assert.NoError(manager.Close())
-	close(e.wait)
+	close(e.Wait)
 	assert.ErrorIs(<-done, llama.ErrConflict)
-	assert.Equal(int32(1), e.loads.Load())
-	assert.Equal(int32(1), e.unloads.Load())
+	assert.Equal(1, e.Loads())
+	assert.Equal(1, e.Unloads())
 
 	_, err = manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", 0, nil)
 	assert.ErrorIs(err, llama.ErrConflict)

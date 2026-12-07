@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,78 +15,45 @@ import (
 	"time"
 
 	// Packages
-	client "github.com/mutablelogic/go-client"
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
+	test "github.com/mutablelogic/go-llama/cache/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
-const testModel = "../testdata/stories260K.gguf"
+var testModel = test.Model
 
 // server serves the test model at any path ending in .gguf
 func server(t *testing.T) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return test.NewHandlerServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, ".gguf") {
 			http.NotFound(w, r)
 			return
 		}
 		http.ServeFile(w, r, testModel)
 	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
-// roundTripper is a function which is an http.RoundTripper
-type roundTripper func(*http.Request) (*http.Response, error)
-
-func (fn roundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
-	return fn(r)
 }
 
 // hfManager returns a manager of a new directory, whose requests to Hugging
 // Face, or anywhere, get the file at path
 func hfManager(t *testing.T, path string) *cache.Manager {
 	t.Helper()
-	return hfHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, path)
-	}))
+	return test.NewManager(t, test.WithServer(t, test.NewFileServer(t, path)))
 }
 
 // hfHandler returns a manager of a new directory, whose requests to Hugging
 // Face, or anywhere, go to the handler
 func hfHandler(t *testing.T, handler http.Handler) *cache.Manager {
 	t.Helper()
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
-	target, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager, err := cache.New(context.Background(), t.TempDir(), cache.WithClientOpts(client.OptTransport(func(http.RoundTripper) http.RoundTripper {
-		return roundTripper(func(r *http.Request) (*http.Response, error) {
-			r = r.Clone(r.Context())
-			r.URL.Scheme, r.URL.Host = target.Scheme, target.Host
-			return http.DefaultTransport.RoundTrip(r)
-		})
-	})))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { manager.Close() })
-	return manager
+	return test.NewManager(t, test.WithServer(t, test.NewHandlerServer(t, handler)))
 }
 
 // newManager returns a manager of a new directory
 func newManager(t *testing.T) *cache.Manager {
 	t.Helper()
-	manager, err := cache.New(context.Background(), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { manager.Close() })
-	return manager
+	return test.NewManager(t)
 }
 
 func Test_DownloadModel_001(t *testing.T) {
