@@ -1,17 +1,16 @@
 package whisper
 
-import "errors"
-
-var (
-	ErrTranscriptionFailed = errors.New("whisper_full failed")
-	ErrBadParameter        = errors.New("invalid parameter")
+import (
+	// Packages
+	llama "github.com/mutablelogic/go-llama"
 )
 
-type HTTPError struct {
-	Code    int
-	Message string
-}
+///////////////////////////////////////////////////////////////////////////////
+// ERRORS
 
-func (e *HTTPError) Error() string {
-	return e.Message
-}
+// The errors are llama.Err, so errors.Is matches either, and llama.HTTPErr
+// translates them
+var (
+	ErrTranscriptionFailed = llama.ErrInternal.With("whisper_full failed")
+	ErrBadParameter        = llama.ErrInvalidArgument
+)

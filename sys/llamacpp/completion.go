@@ -9,7 +9,6 @@ package llamacpp
 import "C"
 import (
 	"context"
-	"errors"
 	"runtime/cgo"
 	"strings"
 	"unsafe"
@@ -231,13 +230,13 @@ func (ctx *Context) Complete(prompt string, opts CompletionOptions) (string, err
 	}
 
 	if len(tokens) == 0 {
-		return "", errors.New("empty token sequence")
+		return "", ErrInvalidArgument.With("empty token sequence")
 	}
 
 	// Check context size
 	nCtx := int(ctx.ContextSize())
 	if len(tokens) >= nCtx {
-		return "", errors.New("prompt too long for context size")
+		return "", ErrInvalidArgument.With("prompt too long for context size")
 	}
 
 	// Set max tokens

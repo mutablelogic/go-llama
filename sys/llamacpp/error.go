@@ -5,8 +5,6 @@ package llamacpp
 */
 import "C"
 import (
-	"errors"
-
 	llama "github.com/mutablelogic/go-llama"
 )
 
@@ -23,17 +21,26 @@ var (
 	ErrKeyNotFound     = llama.ErrKeyNotFound
 	ErrIndexOutOfRange = llama.ErrIndexOutOfRange
 	ErrInvalidToken    = llama.ErrInvalidToken
+	ErrNotImplemented  = llama.ErrNotImplemented
+	ErrInternal        = llama.ErrInternal
 )
 
 ///////////////////////////////////////////////////////////////////////////////
 // HELPERS
 
+// getLastError returns the C code's last error, which is an internal error
 func getLastError() error {
+	return lastError(ErrInternal)
+}
+
+// lastError returns the C code's last error, with the error code, and
+// clears it
+func lastError(code llama.Err) error {
 	cErr := C.llama_go_last_error()
 	if cErr == nil {
-		return errors.New("unknown error")
+		return code
 	}
-	err := errors.New(C.GoString(cErr))
+	err := code.With(C.GoString(cErr))
 	C.llama_go_clear_error()
 	return err
 }
