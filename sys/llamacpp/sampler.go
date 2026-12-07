@@ -41,6 +41,7 @@ type SamplerParams struct {
 	RepeatPenalty float32
 
 	// RepeatLastN is the number of tokens to consider for repetition penalty
+	// (-1 = the model's training context length)
 	RepeatLastN int32
 
 	// FrequencyPenalty reduces probability of frequent tokens (0.0 = disabled)
