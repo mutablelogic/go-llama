@@ -84,8 +84,11 @@ type speakCallback struct {
 // GLOBALS
 
 var (
-	ErrNoSpeech = ErrInvalidArgument.With("the model does not generate audio")
+	ErrNoSpeech = ErrInvalidArgument.With(noSpeech)
 )
+
+// noSpeech is the C code's error when the mmproj has no audio generation
+const noSpeech = "the model does not generate audio"
 
 ///////////////////////////////////////////////////////////////////////////////
 // LIFECYCLE
@@ -132,7 +135,7 @@ func NewSpeech(model *Model, mmprojPath string, params SpeechParams) (*Speech, e
 	})
 	if handle == nil {
 		err := getLastError()
-		if err.Error() == ErrNoSpeech.Error() {
+		if err.Error() == ErrInternal.With(noSpeech).Error() {
 			return nil, ErrNoSpeech
 		}
 		return nil, err
