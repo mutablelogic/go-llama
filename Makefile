@@ -9,11 +9,15 @@ ARCH ?= $(shell arch | tr A-Z a-z | sed 's/x86_64/amd64/' | sed 's/i386/amd64/' 
 OS ?= $(shell uname | tr A-Z a-z)
 VERSION ?= $(shell git describe --tags --always | sed 's/^v//')
 
-# Paths for building
-BUILD_DIR ?= "build"
-BUILD_JOBS ?= -j
-PREFIX ?= ${BUILD_DIR}/install
-CMAKE_FLAGS = -DBUILD_SHARED_LIBS=OFF
+# Paths for building. ggml and llama.cpp are built by the docker-cudaml
+# submodule, at the versions it pins, and installed to PREFIX
+BUILD_DIR ?= build
+PREFIX ?= $(abspath $(BUILD_DIR))/install
+CUDAML := third_party/docker-cudaml
+export PKG_CONFIG_PATH := $(PREFIX)/lib/pkgconfig
+ifeq ($(OS),linux)
+export CGO_LDFLAGS := $(CGO_LDFLAGS) -Wl,-rpath,$(PREFIX)/lib
+endif
 
 # Default docker file is non-cuda
 DOCKER_FILE := etc/Dockerfile.debian
@@ -31,36 +35,6 @@ BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GitHash=$(shell git rev-parse H
 BUILD_LD_FLAGS += -X $(BUILD_MODULE)/pkg/version.GoBuildTime=$(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 BUILD_FLAGS = -ldflags "-s -w $(BUILD_LD_FLAGS)" 
 
-# If GGML_CUDA is set, then add a cuda tag for the go ${BUILD_FLAGS}
-# Target specific CUDA architectures
-# https://developer.nvidia.com/cuda/gpus
-ifeq ($(GGML_CUDA),1)
-	CMAKE_FLAGS += -DGGML_CUDA=ON
-	BUILD_FLAGS += -tags cuda
-	BUILD_JOBS = -j2
-	DOCKER_FILE = etc/Dockerfile.cuda
-	DOCKER_SUFFIX = -cuda
-	ifeq ($(ARCH),arm64)
-		CMAKE_FLAGS += '-DCMAKE_CUDA_ARCHITECTURES=87'
-	endif
-	ifeq ($(ARCH),amd64)
-		CMAKE_FLAGS += '-DCMAKE_CUDA_ARCHITECTURES=75;86;89'
-	endif
-endif
-
-# If GGML_VULKAN is set, then add a vulkan tag for the go ${BUILD_FLAGS}
-ifeq ($(GGML_VULKAN),1)
-	CMAKE_FLAGS += -DGGML_VULKAN=ON
-	BUILD_FLAGS += -tags vulkan
-	DOCKER_FILE = etc/Dockerfile.vulkan
-	DOCKER_SUFFIX = -vulkan
-endif
-
-# If GGML_NATIVE is set to OFF, disable native CPU optimizations (for portable builds)
-ifeq ($(GGML_NATIVE),OFF)
-	CMAKE_FLAGS += -DGGML_NATIVE=OFF
-endif
-
 # Docker
 DOCKER_TAG := ${DOCKER_REGISTRY}/go-llama${DOCKER_SUFFIX}-${OS}-${ARCH}:${VERSION}
 
@@ -72,9 +46,9 @@ endif
 # BUILD
 
 # Make go-llama (includes server run command)
-go-llama: wrapper
+go-llama: $(PREFIX)/lib/pkgconfig/llama.pc
 	@echo "Building go-llama"
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig CGO_LDFLAGS_ALLOW="-(W|D).*" ${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/go-llama ./cmd/go-llama
+	@${GO} build ${BUILD_FLAGS} -o ${BUILD_DIR}/go-llama ./cmd/go-llama
 
 # Make go-llama-client (no server run command)
 go-llama-client:
@@ -82,31 +56,16 @@ go-llama-client:
 	@${GO} build ${BUILD_FLAGS} -tags client -o ${BUILD_DIR}/go-llama ./cmd/go-llama
 
 #####################################################################
-# BUILD STATIC LIBRARIES
+# LIBRARIES
 
-libllama: cmake-dep submodule mkdir
-	@echo "Building libllama for ${OS}/${ARCH}"
-	@${CMAKE} -S third_party/llama.cpp -B ${BUILD_DIR} -DCMAKE_BUILD_TYPE=Release ${CMAKE_FLAGS}
-	@${CMAKE} --build ${BUILD_DIR} ${BUILD_JOBS} --config Release
-	@${CMAKE} --install ${BUILD_DIR} --prefix $(shell realpath ${PREFIX})
+# Build ggml and llama.cpp with docker-cudaml, and install them to PREFIX.
+# Backends are detected (CUDA, Vulkan; Metal on macOS) and can be set
+# with GGML_CUDA=ON|OFF, GGML_VULKAN=ON|OFF and so on
+libs: submodule
+	@$(MAKE) -C $(CUDAML) ggml llama install PREFIX=$(PREFIX) BUILD_DIR=$(abspath $(BUILD_DIR))/cudaml
 
-# Build the Go wrapper library
-wrapper: cmake-dep libllama generate
-	@echo "Building go-llama wrapper"
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig \
-		${CMAKE} -S sys/llamacpp -B ${BUILD_DIR}/wrapper \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX=$(shell realpath ${PREFIX})
-	@${CMAKE} --build ${BUILD_DIR}/wrapper ${BUILD_JOBS} --config Release
-	@${CMAKE} --install ${BUILD_DIR}/wrapper --prefix $(shell realpath ${PREFIX})
-
-# Generate the pkg-config files
-generate: mkdir go-tidy libllama
-	@echo "Generating pkg-config"
-	@mkdir -p ${BUILD_DIR}/lib/pkgconfig
-	@rm -f $(shell realpath ${PREFIX})/lib/pkgconfig/llama.pc
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig PREFIX="$(shell realpath ${PREFIX})" go generate ./sys/llamacpp
-
+$(PREFIX)/lib/pkgconfig/llama.pc:
+	@$(MAKE) libs
 
 #####################################################################
 # DOCKER
@@ -137,39 +96,33 @@ docker-push: docker-dep
 # Test flags
 TEST_FLAGS ?=
 
-# If GGML_CUDA is set, add cuda tag for tests
-ifeq ($(GGML_CUDA),1)
-	TEST_FLAGS += -tags cuda
-endif
-
 # Run all tests
 test: test-sys test-pkg
 
 # Test llamacpp bindings
 # Note: -p 1 is required because llama.cpp with Metal uses shared GPU state that isn't thread-safe
-test-sys: wrapper
+test-sys: $(PREFIX)/lib/pkgconfig/llama.pc
 	@echo "Running tests (sys)"
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig ${GO} test -p 1 ${TEST_FLAGS} ./sys/...
+	@${GO} test -p 1 ${TEST_FLAGS} ./sys/...
 
 # Test pkg (higher-level APIs)
-test-pkg:
+test-pkg: $(PREFIX)/lib/pkgconfig/llama.pc
 	@echo "Running tests (pkg)"
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig ${GO} test ${TEST_FLAGS} ./pkg/llamacpp/...
+	@${GO} test ${TEST_FLAGS} ./pkg/llamacpp/...
 
 # Run tests with verbose output
-test-v: wrapper
+test-v: $(PREFIX)/lib/pkgconfig/llama.pc
 	@echo "Running tests (verbose)"
-	@PKG_CONFIG_PATH=$(shell realpath ${PREFIX})/lib/pkgconfig ${GO} test -p 1 ${TEST_FLAGS} -v ./sys/llamacpp/...
+	@${GO} test -p 1 ${TEST_FLAGS} -v ./sys/llamacpp/...
 
 #####################################################################
 # THIRD PARTY DEPENDENCIES
 
-.PHONY: libllama wrapper generate test test-sys test-pkg test-v submodule submodule-clean docker-dep cmake-dep git-dep go-dep mkdir clean
+.PHONY: libs test test-sys test-pkg test-v submodule submodule-clean docker-dep cmake-dep git-dep go-dep mkdir clean
 
-# Submodule checkout
+# Submodule checkout, at the pinned commits
 submodule: git-dep
-	@echo "Checking out submodules"
-	@${GIT} submodule update --init --recursive --remote
+	@${GIT} submodule update --init --recursive
 
 # Submodule clean (ONLY cleans submodules, not main repo)
 submodule-clean: git-dep

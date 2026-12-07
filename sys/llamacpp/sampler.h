@@ -70,6 +70,7 @@ void* llama_go_sampler_init_top_p(float p, size_t min_keep);
 void* llama_go_sampler_init_min_p(float p, size_t min_keep);
 void* llama_go_sampler_init_temp(float t);
 void* llama_go_sampler_init_penalties(
+    int32_t n_vocab,
     int32_t penalty_last_n,
     float penalty_repeat,
     float penalty_freq,

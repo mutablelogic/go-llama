@@ -42,6 +42,7 @@ void* llama_go_sampler_new(void* model, llama_go_sampler_params params) {
     // 1. Penalties (if enabled)
     if (params.repeat_penalty != 1.0f || params.frequency_penalty != 0.0f || params.presence_penalty != 0.0f) {
         llama_sampler_chain_add(chain, llama_sampler_init_penalties(
+            llama_vocab_n_tokens(llama_model_get_vocab(llama_go_model_get_llama_model(model))),
             params.repeat_last_n,
             params.repeat_penalty,
             params.frequency_penalty,
@@ -149,12 +150,13 @@ void* llama_go_sampler_init_temp(float t) {
 }
 
 void* llama_go_sampler_init_penalties(
+    int32_t n_vocab,
     int32_t penalty_last_n,
     float penalty_repeat,
     float penalty_freq,
     float penalty_present
 ) {
-    return llama_sampler_init_penalties(penalty_last_n, penalty_repeat, penalty_freq, penalty_present);
+    return llama_sampler_init_penalties(n_vocab, penalty_last_n, penalty_repeat, penalty_freq, penalty_present);
 }
 
 void* llama_go_sampler_init_xtc(float p, float t, size_t min_keep, uint32_t seed) {

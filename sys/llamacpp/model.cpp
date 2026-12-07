@@ -76,8 +76,12 @@ extern "C" void* llama_go_model_load(const char* path, llama_go_model_params par
     }
     
     model_params.main_gpu = params.main_gpu;
-    model_params.use_mmap = params.use_mmap;
-    model_params.use_mlock = params.use_mlock;
+    // mmap alone is llama.cpp's default (AUTO), which may choose direct I/O
+    if (params.use_mlock) {
+        model_params.load_mode = params.use_mmap ? LLAMA_LOAD_MODE_MMAP_MLOCK : LLAMA_LOAD_MODE_MLOCK;
+    } else if (!params.use_mmap) {
+        model_params.load_mode = LLAMA_LOAD_MODE_NONE;
+    }
     
     // Load model
     llama_model* model = llama_model_load_from_file(path, model_params);

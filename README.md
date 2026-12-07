@@ -110,12 +110,15 @@ Use `go-llama --help` or `go-llama <command> --help` for full options. Server co
   - `schema/` - API types
 - `sys/llamacpp` contains native bindings to llama.cpp
 - `sys/gguf` contains GGUF parsing helpers
-- `third_party/llama.cpp` is the upstream llama.cpp submodule
+- `third_party/docker-cudaml` is a submodule which pins and builds ggml and llama.cpp
 - `etc/` contains Dockerfiles
 
 ### Building
 
 ~~~bash
+# Build ggml and llama.cpp into build/install (once; make libs to rebuild)
+make libs
+
 # Build server binary
 make go-llama
 
@@ -126,7 +129,15 @@ make go-llama-client
 make docker
 ~~~
 
-Use `GGML_CUDA=1` or `GGML_VULKAN=1` to build GPU variants.
+ggml and llama.cpp are built as shared libraries, which the binary links from `build/install`
+(set `PREFIX` to install them elsewhere).
+
+* **Linux:** CUDA is built if `nvcc` is found, and Vulkan if `glslc` and the Vulkan headers are.
+  GPU backends are loaded at runtime, so one binary runs on CPU, CUDA or Vulkan.
+* **macOS:** Metal is built in.
+* Override with `GGML_CUDA=ON|OFF` or `GGML_VULKAN=ON|OFF` (for example `make libs GGML_CUDA=OFF`).
+
+Run the tests with `make test`.
 
 ## Contributing & License
 

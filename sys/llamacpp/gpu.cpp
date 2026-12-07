@@ -1,129 +1,95 @@
 #include "gpu.h"
-#include "ggml.h"
+#include "init.h"
 #include "ggml-backend.h"
+
 #include <cstring>
 
-// Include backend-specific headers based on what's available
-#ifdef GGML_USE_CUDA
-#include "ggml-cuda.h"
-#endif
+// GPUs are found through ggml's device registry, so they are whichever
+// backends were loaded at runtime (CUDA, Vulkan) or built in (Metal)
 
-#ifdef GGML_USE_METAL
-#include "ggml-metal.h"
-#endif
+namespace {
 
-#ifdef GGML_USE_VULKAN
-#include "ggml-vulkan.h"
-#endif
+bool is_gpu(ggml_backend_dev_t dev) {
+    enum ggml_backend_dev_type type = ggml_backend_dev_type(dev);
+    return type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU;
+}
+
+// The nth GPU device, or nullptr
+ggml_backend_dev_t gpu_device(int32_t n) {
+    llama_go_load_backends();
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (is_gpu(dev) && n-- == 0) {
+            return dev;
+        }
+    }
+    return nullptr;
+}
+
+// A registry's name, as the API has always reported it
+const char* backend_name(ggml_backend_reg_t reg) {
+    const char* name = ggml_backend_reg_name(reg);
+    return strcmp(name, "MTL") == 0 ? "Metal" : name;
+}
+
+bool has_backend(const char* name) {
+    llama_go_load_backends();
+    ggml_backend_reg_t reg = ggml_backend_reg_by_name(name);
+    return reg != nullptr && ggml_backend_reg_dev_count(reg) > 0;
+}
+
+} // namespace
 
 extern "C" {
 
 int32_t llama_go_gpu_count(void) {
-#ifdef GGML_USE_CUDA
-    return ggml_backend_cuda_get_device_count();
-#elif defined(GGML_USE_METAL)
-    // Metal always has 1 device on macOS
-    return 1;
-#elif defined(GGML_USE_VULKAN)
-    return ggml_backend_vk_get_device_count();
-#else
-    return 0;
-#endif
+    llama_go_load_backends();
+    int32_t count = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        if (is_gpu(ggml_backend_dev_get(i))) {
+            count++;
+        }
+    }
+    return count;
 }
 
 bool llama_go_gpu_get_info(int32_t device_id, llama_go_gpu_info* info) {
     if (!info) {
         return false;
     }
+    ggml_backend_dev_t dev = device_id < 0 ? nullptr : gpu_device(device_id);
+    if (!dev) {
+        return false;
+    }
 
     memset(info, 0, sizeof(llama_go_gpu_info));
     info->device_id = device_id;
+    const char* desc = ggml_backend_dev_description(dev);
+    strncpy(info->device_name, desc && *desc ? desc : ggml_backend_dev_name(dev), sizeof(info->device_name) - 1);
 
-#ifdef GGML_USE_CUDA
-    int count = ggml_backend_cuda_get_device_count();
-    if (device_id < 0 || device_id >= count) {
-        return false;
-    }
-
-    ggml_backend_cuda_get_device_description(device_id, info->device_name, sizeof(info->device_name));
-
-    size_t free_mem, total_mem;
-    ggml_backend_cuda_get_device_memory(device_id, &free_mem, &total_mem);
-    info->free_memory_bytes = static_cast<int64_t>(free_mem);
-    info->total_memory_bytes = static_cast<int64_t>(total_mem);
-
+    size_t free_mem = 0, total_mem = 0;
+    ggml_backend_dev_memory(dev, &free_mem, &total_mem);
+    info->free_memory_bytes = total_mem ? static_cast<int64_t>(free_mem) : -1;
+    info->total_memory_bytes = total_mem ? static_cast<int64_t>(total_mem) : -1;
     return true;
-
-#elif defined(GGML_USE_METAL)
-    if (device_id != 0) {
-        return false;  // Metal only has device 0
-    }
-
-    // Get Metal device name - use a generic name since ggml-metal doesn't expose device query
-    strncpy(info->device_name, "Apple Metal GPU", sizeof(info->device_name) - 1);
-
-    // Metal doesn't expose memory info through ggml, but we can try to get system info
-    // For now, report -1 to indicate unknown
-    info->free_memory_bytes = -1;
-    info->total_memory_bytes = -1;
-
-    return true;
-
-#elif defined(GGML_USE_VULKAN)
-    int count = ggml_backend_vk_get_device_count();
-    if (device_id < 0 || device_id >= count) {
-        return false;
-    }
-
-    ggml_backend_vk_get_device_description(device_id, info->device_name, sizeof(info->device_name));
-
-    size_t free_mem, total_mem;
-    ggml_backend_vk_get_device_memory(device_id, &free_mem, &total_mem);
-    info->free_memory_bytes = static_cast<int64_t>(free_mem);
-    info->total_memory_bytes = static_cast<int64_t>(total_mem);
-
-    return true;
-
-#else
-    (void)device_id;
-    return false;
-#endif
 }
 
+// The backend of the first GPU, which llama.cpp uses by default
 const char* llama_go_gpu_backend_name(void) {
-#ifdef GGML_USE_CUDA
-    return "CUDA";
-#elif defined(GGML_USE_METAL)
-    return "Metal";
-#elif defined(GGML_USE_VULKAN)
-    return "Vulkan";
-#else
-    return "CPU";
-#endif
+    ggml_backend_dev_t dev = gpu_device(0);
+    return dev ? backend_name(ggml_backend_dev_backend_reg(dev)) : "CPU";
 }
 
 bool llama_go_has_metal(void) {
-#ifdef GGML_USE_METAL
-    return true;
-#else
-    return false;
-#endif
+    return has_backend("MTL");
 }
 
 bool llama_go_has_cuda(void) {
-#ifdef GGML_USE_CUDA
-    return true;
-#else
-    return false;
-#endif
+    return has_backend("CUDA");
 }
 
 bool llama_go_has_vulkan(void) {
-#ifdef GGML_USE_VULKAN
-    return true;
-#else
-    return false;
-#endif
+    return has_backend("Vulkan");
 }
 
 } // extern "C"

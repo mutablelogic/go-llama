@@ -1,6 +1,7 @@
 #include "init.h"
 #include "model.h"
 #include "llama.h"
+#include "ggml-backend.h"
 
 #include <mutex>
 #include <atomic>
@@ -9,9 +10,15 @@
 // INITIALIZATION
 
 static std::mutex g_init_mutex;
+static std::once_flag g_backends_once;
 static std::atomic<bool> g_initialized{false};
 
+extern "C" void llama_go_load_backends(void) {
+    std::call_once(g_backends_once, ggml_backend_load_all);
+}
+
 extern "C" void llama_go_init(void) {
+    llama_go_load_backends();
     std::lock_guard<std::mutex> lock(g_init_mutex);
     if (!g_initialized) {
         llama_backend_init();

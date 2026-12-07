@@ -243,10 +243,12 @@ func (sc *SamplerChain) AddTemp(temp float32) {
 	}
 }
 
-// AddPenalties adds repetition/frequency/presence penalties
-func (sc *SamplerChain) AddPenalties(lastN int32, repeat, freq, presence float32) {
+// AddPenalties adds repetition/frequency/presence penalties, for a model
+// with nVocab tokens in its vocabulary (see Model.VocabSize)
+func (sc *SamplerChain) AddPenalties(nVocab, lastN int32, repeat, freq, presence float32) {
 	if sc.handle != nil {
 		C.llama_go_sampler_chain_add(sc.handle, C.llama_go_sampler_init_penalties(
+			C.int32_t(nVocab),
 			C.int32_t(lastN),
 			C.float(repeat),
 			C.float(freq),
