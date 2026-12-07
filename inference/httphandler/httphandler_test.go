@@ -19,44 +19,10 @@ import (
 	require "github.com/stretchr/testify/require"
 )
 
-// engine is a fake engine whose models speak two blocks of a hundred
-// samples, calling onSpeak first
-type engine struct {
-	*test.Engine
-	onSpeak func() error
-}
-
-type speaker struct {
-	llama.Instance
-	engine *engine
-}
-
-func (e *engine) Load(ctx context.Context, model *schema.Model, dir string) (llama.Instance, error) {
-	instance, err := e.Engine.Load(ctx, model, dir)
-	if err != nil {
-		return nil, err
-	}
-	return speaker{Instance: instance, engine: e}, nil
-}
-
-func (s speaker) Speak(_ context.Context, _ llama.SpeakRequest, _ *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
-	if s.engine.onSpeak != nil {
-		if err := s.engine.onSpeak(); err != nil {
-			return llama.SpeakResult{}, err
-		}
-	}
-	for range 2 {
-		if err := fn(make([]float32, 100), 1000, 1); err != nil {
-			return llama.SpeakResult{}, err
-		}
-	}
-	return llama.SpeakResult{SampleRate: 1000, Channels: 1, Samples: 200, Duration: 0.2}, nil
-}
-
 // newServer returns a running manager with the engine, a model of it, and
 // a server of its API, whose exchanges are checked against its OpenAPI
 // specification
-func newServer(t *testing.T, e *engine) (*inference.Manager, *test.Server, string) {
+func newServer(t *testing.T, e *test.Engine) (*inference.Manager, *test.Server, string) {
 	t.Helper()
 	m, err := inference.New(test.NewManager(t, cache.WithEngine(e)), inference.WithDir(t.TempDir()))
 	require.NoError(t, err)
@@ -82,7 +48,7 @@ func Test_Speak_001(t *testing.T) {
 	// Text is spoken by a task, whose audio is got once it's done, until the
 	// task is deleted
 	assert := assert.New(t)
-	m, server, path := newServer(t, &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}})
+	m, server, path := newServer(t, &test.Engine{Kind: schema.EngineLlamaCpp, Speak: test.Silence(200, 1000)})
 
 	var queued taskschema.Task
 	require.Equal(t, http.StatusAccepted, server.JSON(t, http.MethodPost, "speak", llama.SpeakRequest{Model: path, Text: "hello"}, &queued))
@@ -109,7 +75,7 @@ func Test_Speak_002(t *testing.T) {
 	// A request which isn't valid isn't queued, and a task which isn't done,
 	// or failed, or isn't there, has no audio
 	assert := assert.New(t)
-	e := &engine{Engine: &test.Engine{Kind: schema.EngineLlamaCpp}}
+	e := &test.Engine{Kind: schema.EngineLlamaCpp, Speak: test.Silence(200, 1000)}
 	m, server, path := newServer(t, e)
 	status, _ := server.Do(t, http.MethodPost, "speak", llama.SpeakRequest{Model: path})
 	assert.Equal(http.StatusBadRequest, status, "no text")
@@ -120,11 +86,11 @@ func Test_Speak_002(t *testing.T) {
 
 	// Running
 	speaking, release := make(chan struct{}), make(chan struct{})
-	e.onSpeak = func() error {
+	e.Speak = test.SpeakAfter(func(*llama.VoiceClip) error {
 		close(speaking)
 		<-release
 		return nil
-	}
+	}, test.Silence(200, 1000))
 	var queued taskschema.Task
 	require.Equal(t, http.StatusAccepted, server.JSON(t, http.MethodPost, "speak", llama.SpeakRequest{Model: path, Text: "hello"}, &queued))
 	<-speaking

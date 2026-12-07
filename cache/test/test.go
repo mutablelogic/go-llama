@@ -35,10 +35,13 @@ type Engine struct {
 	CloseErr error
 	Loading  chan struct{}
 	Wait     chan struct{}
-	Speak    func(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error)
+	Speak    SpeakFn
 
 	loads, unloads atomic.Int32
 }
+
+// SpeakFn speaks, as a speaker does
+type SpeakFn func(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error)
 
 type instance struct {
 	engine *Engine
@@ -167,12 +170,24 @@ func (s speaker) Speak(ctx context.Context, req llama.SpeakRequest, clip *llama.
 
 // Silence speaks the number of samples of silence, at the sample rate, in
 // one channel, as a Speak function
-func Silence(samples, sampleRate int) func(context.Context, llama.SpeakRequest, *llama.VoiceClip, llama.AudioFn) (llama.SpeakResult, error) {
+func Silence(samples, sampleRate int) SpeakFn {
 	return func(_ context.Context, _ llama.SpeakRequest, _ *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
 		if err := fn(make([]float32, samples), sampleRate, 1); err != nil {
 			return llama.SpeakResult{}, err
 		}
 		return llama.SpeakResult{SampleRate: sampleRate, Channels: 1, Samples: uint64(samples), Duration: float64(samples) / float64(sampleRate)}, nil
+	}
+}
+
+// SpeakAfter calls the function with the clip to clone, or nil, before it
+// speaks, unless the function returns an error, as a Speak function, such
+// as to wait while a task speaks
+func SpeakAfter(before func(*llama.VoiceClip) error, speak SpeakFn) SpeakFn {
+	return func(ctx context.Context, req llama.SpeakRequest, clip *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
+		if err := before(clip); err != nil {
+			return llama.SpeakResult{}, err
+		}
+		return speak(ctx, req, clip, fn)
 	}
 }
 

@@ -34,7 +34,7 @@ func newClient(t *testing.T) (*httpclient.Client, *test.Engine) {
 // newInferenceClient returns a client of a server of a running inference
 // manager, whose exchanges are checked against its OpenAPI specification,
 // with a model whose engine speaks with the function, and the model's path
-func newInferenceClient(t *testing.T, speak func(context.Context, llama.SpeakRequest, *llama.VoiceClip, llama.AudioFn) (llama.SpeakResult, error)) (*httpclient.Client, *inference.Manager, string) {
+func newInferenceClient(t *testing.T, speak test.SpeakFn) (*httpclient.Client, *inference.Manager, string) {
 	t.Helper()
 	engine := &test.Engine{Kind: schema.EngineLlamaCpp, Speak: speak}
 	cache := test.NewManager(t, test.WithServer(t, test.NewFileServer(t, test.Model)), cache.WithEngine(engine))

@@ -139,8 +139,8 @@ func Test_WithInferenceManager_003(t *testing.T) {
 	// manager when there's no folder
 	assert := assert.New(t)
 	dir := t.TempDir()
-	e := &test.Engine{Kind: cacheschema.EngineLlamaCpp}
-	cache := test.NewManager(t, cachepkg.WithEngine(speakingEngine{e}))
+	e := &test.Engine{Kind: cacheschema.EngineLlamaCpp, Speak: test.Silence(100, 1000)}
+	cache := test.NewManager(t, cachepkg.WithEngine(e))
 	srv := test.NewFileServer(t, test.Model)
 	model, err := cache.DownloadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
 	require.NoError(t, err)
@@ -166,25 +166,4 @@ func Test_WithInferenceManager_003(t *testing.T) {
 		return nil
 	})
 	assert.ErrorIs(err, errDir)
-}
-
-// speakingEngine is a fake engine whose models speak a block of samples
-type speakingEngine struct {
-	*test.Engine
-}
-
-type speaker struct {
-	llama.Instance
-}
-
-func (e speakingEngine) Load(ctx context.Context, model *cacheschema.Model, dir string) (llama.Instance, error) {
-	instance, err := e.Engine.Load(ctx, model, dir)
-	if err != nil {
-		return nil, err
-	}
-	return speaker{instance}, nil
-}
-
-func (speaker) Speak(_ context.Context, _ llama.SpeakRequest, _ *llama.VoiceClip, fn llama.AudioFn) (llama.SpeakResult, error) {
-	return llama.SpeakResult{SampleRate: 1000, Channels: 1, Samples: 100}, fn(make([]float32, 100), 1000, 1)
 }
