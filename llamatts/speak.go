@@ -2,6 +2,7 @@ package llamatts
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 
@@ -100,13 +101,16 @@ func (t *speakTask) speak(ctx llama.TaskContext, m *Model, clip *llama.VoiceClip
 		if params.Lang == "" {
 			params.Lang = clip.Language
 		}
-	case t.req.Voice != "":
-		if !slices.Contains(info.Voices, t.req.Voice) {
-			return llama.ErrInvalidArgument.Withf("model has no voice %q: it has %q", t.req.Voice, info.Voices)
-		}
+	case slices.Contains(info.Voices, t.req.Voice):
 		if voice, err = m.speech.Voice(t.req.Voice); err != nil {
 			return err
 		}
+	case t.req.Voice != "" && info.Template:
+		// A voice which isn't predefined goes to the model's template, such
+		// as LFM3-Audio's "male"
+		params.Voice = t.req.Voice
+	case t.req.Voice != "":
+		return llama.ErrInvalidArgument.Withf("model has no voice %q: it has %q", t.req.Voice, info.Voices)
 	}
 	if voice != nil {
 		params.Speaker = voice
@@ -121,7 +125,16 @@ func (t *speakTask) speak(ctx llama.TaskContext, m *Model, clip *llama.VoiceClip
 		return err
 	}
 	defer func() { err = errors.Join(err, lctx.Close()) }()
-	sampler, err := sys.NewSampler(m.model, sys.SpeechSamplerParams())
+	// The backbone's sampler gets the seed too, where zero and
+	// math.MaxUint32 are random, so a seed of either is another
+	samplerParams := sys.SpeechSamplerParams()
+	if t.req.Seed != nil {
+		switch samplerParams.Seed = *t.req.Seed; samplerParams.Seed {
+		case 0, math.MaxUint32:
+			samplerParams.Seed = math.MaxUint32 - 1
+		}
+	}
+	sampler, err := sys.NewSampler(m.model, samplerParams)
 	if err != nil {
 		return err
 	}

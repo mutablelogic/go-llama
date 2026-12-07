@@ -495,20 +495,21 @@ func cachedModel(t *testing.T, repo, name string) string {
 	if resp.StatusCode != http.StatusOK {
 		t.Skip("download: ", resp.Status)
 	}
-	tmp := path + ".tmp"
-	w, err := os.Create(tmp)
+	// A temporary file of its own, as other packages' tests may download
+	// the same model at the same time
+	w, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.Copy(w, resp.Body); err != nil {
 		w.Close()
-		os.Remove(tmp)
+		os.Remove(w.Name())
 		t.Skip(err)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := os.Rename(w.Name(), path); err != nil {
 		t.Fatal(err)
 	}
 	return path

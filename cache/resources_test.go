@@ -100,7 +100,7 @@ func Test_WithVoice_001(t *testing.T) {
 	_, err = manager.CreateVoice(context.Background(), "jfk", schema.VoiceMeta{Transcript: "ask not", Language: "en"}, bytes.NewReader(data))
 	require.NoError(t, err)
 
-	err = manager.WithVoice(context.Background(), "jfk", func(clip llama.VoiceClip) error {
+	err = manager.WithVoice(context.Background(), "Jfk", func(clip llama.VoiceClip) error {
 		assert.Equal("jfk", clip.Name)
 		assert.Equal("ask not", clip.Transcript)
 		assert.Equal("en", clip.Language)
@@ -109,6 +109,8 @@ func Test_WithVoice_001(t *testing.T) {
 		assert.Equal(data, clipData)
 		_, err = manager.DeleteVoice(context.Background(), "jfk")
 		assert.ErrorIs(err, llama.ErrConflict, "in use")
+		_, err = manager.DeleteVoice(context.Background(), "JFK")
+		assert.ErrorIs(err, llama.ErrConflict, "in use, as names ignore case")
 		return nil
 	})
 	require.NoError(t, err)

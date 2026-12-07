@@ -83,10 +83,12 @@ func (m *Manager) WithVoice(ctx context.Context, name string, fn func(llama.Voic
 	if err != nil {
 		return err
 	}
+	// Uses are counted by the voice's path, as names ignore case
+	key := voicePath(name)
 	voice, err := m.readVoice(name)
 	if err == nil {
 		m.loadedMu.Lock()
-		m.voiceUsers[name]++
+		m.voiceUsers[key]++
 		m.loadedMu.Unlock()
 	}
 	unlock()
@@ -95,8 +97,8 @@ func (m *Manager) WithVoice(ctx context.Context, name string, fn func(llama.Voic
 	}
 	defer func() {
 		m.loadedMu.Lock()
-		if m.voiceUsers[name]--; m.voiceUsers[name] == 0 {
-			delete(m.voiceUsers, name)
+		if m.voiceUsers[key]--; m.voiceUsers[key] == 0 {
+			delete(m.voiceUsers, key)
 		}
 		m.loadedMu.Unlock()
 	}()
@@ -116,5 +118,5 @@ func (m *Manager) WithVoice(ctx context.Context, name string, fn func(llama.Voic
 func (m *Manager) voiceInUse(name string) bool {
 	m.loadedMu.Lock()
 	defer m.loadedMu.Unlock()
-	return m.voiceUsers[name] > 0
+	return m.voiceUsers[voicePath(name)] > 0
 }
