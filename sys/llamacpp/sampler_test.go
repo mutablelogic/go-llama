@@ -198,7 +198,7 @@ func TestSamplerChainPenalties(t *testing.T) {
 	}
 	defer chain.Close()
 
-	chain.AddPenalties(64, 1.1, 0.0, 0.0)
+	chain.AddPenalties(32000, 64, 1.1, 0.0, 0.0)
 	chain.AddDist(42)
 }
 
@@ -214,7 +214,7 @@ func TestSamplerChainFull(t *testing.T) {
 	defer chain.Close()
 
 	// Add samplers in recommended order
-	chain.AddPenalties(64, 1.1, 0.0, 0.0) // repeat penalty
+	chain.AddPenalties(32000, 64, 1.1, 0.0, 0.0) // repeat penalty
 	chain.AddTopK(40)
 	chain.AddTopP(0.95, 1)
 	chain.AddMinP(0.05, 1)
