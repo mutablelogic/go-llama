@@ -135,6 +135,58 @@ func (m *Manager) GetModel(ctx context.Context, path string) (_ *schema.Model, e
 	}
 }
 
+// DeleteModel removes the model at the path from the cache, and returns it,
+// as it was. It waits for any download of the model. The model's directory
+// is removed when it's empty, but not other models in it. Returns
+// ErrNotFound when the model isn't in the cache.
+func (m *Manager) DeleteModel(ctx context.Context, path string) (_ *schema.Model, err error) {
+	ctx, endSpan := otel.StartSpan(m.tracer, ctx, "cache.DeleteModel",
+		attribute.String("arg.path", path),
+	)
+	defer func() { endSpan(err) }()
+
+	// Wait for any download of the model
+	model, err := m.GetModel(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	unlock, err := m.locks.lock(ctx, model.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
+	// Get the model again, as a download may have changed it
+	model, err = m.GetModel(ctx, path)
+	if err != nil {
+		return nil, err
+	} else if model.Status == schema.ModelAvailable {
+		return nil, llama.ErrNotFound.Withf("model not in the cache: %q", path)
+	}
+
+	// Remove the manifest first, so the model isn't listed as it's removed,
+	// then its files, and any partial downloads of them
+	dir := filepath.Join(m.path, filepath.FromSlash(model.Path))
+	if err := m.removeManifest(dir); err != nil {
+		return nil, err
+	}
+	var result error
+	for _, file := range model.Files {
+		for _, name := range []string{file.Name, "." + file.Name + partSuffix, "." + file.Name + partSuffix + metaSuffix} {
+			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				result = errors.Join(result, err)
+			}
+		}
+	}
+	if result != nil {
+		return nil, result
+	}
+	m.removeEmpty(dir)
+
+	// Return the model, as it was
+	return model, nil
+}
+
 // ListModels returns the models in the cache, and the common models which
 // aren't, sorted by path, which match the request's filters, from its offset
 // and at most its limit of them. A cached model which is also a common model
@@ -283,6 +335,13 @@ func (m *Manager) writeManifest(dir string, model *schema.Model) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return writeJSON(filepath.Join(dir, manifestFile), model)
+}
+
+// removeManifest removes the manifest from the model's directory
+func (m *Manager) removeManifest(dir string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return os.Remove(filepath.Join(dir, manifestFile))
 }
 
 // removeEmpty removes the directory, and its parents, while they're empty,

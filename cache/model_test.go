@@ -301,6 +301,113 @@ func Test_GetModel_002(t *testing.T) {
 	}
 }
 
+func Test_DeleteModel_001(t *testing.T) {
+	// A model is removed, with its directory, and returned as it was
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	deleted, err := manager.DeleteModel(context.Background(), loaded.Path)
+	if assert.NoError(err) {
+		assert.Equal(loaded, deleted)
+	}
+	assert.NoDirExists(filepath.Join(manager.Path(), "127.0.0.1"))
+	_, err = manager.GetModel(context.Background(), loaded.Path)
+	assert.ErrorIs(err, llama.ErrNotFound)
+
+	// It's not there to delete again
+	_, err = manager.DeleteModel(context.Background(), loaded.Path)
+	assert.ErrorIs(err, llama.ErrNotFound)
+}
+
+func Test_DeleteModel_002(t *testing.T) {
+	// A common model which isn't in the cache can't be deleted, and once a
+	// cached one is, it's available again
+	assert := assert.New(t)
+	manager := newManager(t)
+	common, err := cache.CommonModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := common[0]
+	_, err = manager.DeleteModel(context.Background(), want.Path)
+	assert.ErrorIs(err, llama.ErrNotFound)
+
+	dir := filepath.Join(manager.Path(), filepath.FromSlash(want.Path))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".model.json"), []byte(`{"files":[{"name":"`+want.Files[0].Name+`","type":"model"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, want.Files[0].Name), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := manager.DeleteModel(context.Background(), want.Path)
+	if assert.NoError(err) {
+		assert.Equal(schema.ModelCached, deleted.Status)
+	}
+	model, err := manager.GetModel(context.Background(), want.Path)
+	if assert.NoError(err) {
+		assert.Equal(schema.ModelAvailable, model.Status)
+	}
+}
+
+func Test_DeleteModel_003(t *testing.T) {
+	// A model in another's directory isn't removed with it
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	outer, err := manager.LoadModel(context.Background(), srv.URL+"/models/tiny.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	inner, err := manager.LoadModel(context.Background(), srv.URL+"/models/tiny/inner.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	assert.Equal(outer.Path+"/inner", inner.Path)
+
+	_, err = manager.DeleteModel(context.Background(), outer.Path)
+	assert.NoError(err)
+	model, err := manager.GetModel(context.Background(), inner.Path)
+	if assert.NoError(err) {
+		assert.Equal(inner, model)
+	}
+	assert.FileExists(filepath.Join(manager.Path(), filepath.FromSlash(inner.Path), "inner.gguf"))
+	assert.NoFileExists(filepath.Join(manager.Path(), filepath.FromSlash(outer.Path), "tiny.gguf"))
+}
+
+func Test_DeleteModel_004(t *testing.T) {
+	// Deleting a model waits for its lock, held as it downloads, until the
+	// context is done
+	assert := assert.New(t)
+	srv, manager := server(t), newManager(t)
+	loaded, err := manager.LoadModel(context.Background(), srv.URL+"/org/repo/stories-Q8_0.gguf", nil)
+	if !assert.NoError(err) {
+		t.FailNow()
+	}
+	unlock := manager.Lock(loaded.Path)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = manager.DeleteModel(ctx, loaded.Path)
+	assert.ErrorIs(err, context.DeadlineExceeded)
+	assert.FileExists(filepath.Join(manager.Path(), filepath.FromSlash(loaded.Path), "stories-Q8_0.gguf"))
+
+	// Once it's released, the model is deleted
+	unlock()
+	_, err = manager.DeleteModel(context.Background(), loaded.Path)
+	assert.NoError(err)
+}
+
+func Test_DeleteModel_005(t *testing.T) {
+	// A path which isn't a directory within the cache
+	manager := newManager(t)
+	_, err := manager.DeleteModel(context.Background(), "org/../repo")
+	assert.ErrorIs(t, err, llama.ErrInvalidArgument)
+}
+
 func Test_ListModels_001(t *testing.T) {
 	// An empty cache lists the common models, as available, sorted by path
 	assert := assert.New(t)
