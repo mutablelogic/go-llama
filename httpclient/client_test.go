@@ -8,10 +8,10 @@ import (
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
-	test "github.com/mutablelogic/go-llama/cache/test"
 	httpclient "github.com/mutablelogic/go-llama/httpclient"
 	inference "github.com/mutablelogic/go-llama/inference"
 	inferencehandler "github.com/mutablelogic/go-llama/inference/httphandler"
+	test "github.com/mutablelogic/go-llama/test"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	require "github.com/stretchr/testify/require"
 )

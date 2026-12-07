@@ -120,7 +120,7 @@ func WithServer(t *testing.T, srv *httptest.Server) cache.Opt {
 // Testdata returns the absolute path of a file in the repository's testdata
 func Testdata(name string) string {
 	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "..", "testdata", name)
+	return filepath.Join(filepath.Dir(file), "..", "testdata", name)
 }
 
 // Name returns the engine's name

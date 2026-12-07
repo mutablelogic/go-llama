@@ -9,10 +9,10 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	test "github.com/mutablelogic/go-llama/cache/test"
 	task "github.com/mutablelogic/go-llama/task"
 	httphandler "github.com/mutablelogic/go-llama/task/httphandler"
 	schema "github.com/mutablelogic/go-llama/task/schema"
+	test "github.com/mutablelogic/go-llama/test"
 	httprouter "github.com/mutablelogic/go-server/pkg/httprouter"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"

@@ -6,7 +6,7 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	test "github.com/mutablelogic/go-llama/cache/test"
+	test "github.com/mutablelogic/go-llama/test"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )

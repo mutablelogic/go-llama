@@ -9,8 +9,8 @@ import (
 
 	// Packages
 	llama "github.com/mutablelogic/go-llama"
-	test "github.com/mutablelogic/go-llama/cache/test"
 	schema "github.com/mutablelogic/go-llama/task/schema"
+	test "github.com/mutablelogic/go-llama/test"
 	assert "github.com/stretchr/testify/assert"
 	require "github.com/stretchr/testify/require"
 )

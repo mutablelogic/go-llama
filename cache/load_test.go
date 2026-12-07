@@ -11,7 +11,7 @@ import (
 	llama "github.com/mutablelogic/go-llama"
 	cache "github.com/mutablelogic/go-llama/cache"
 	schema "github.com/mutablelogic/go-llama/cache/schema"
-	test "github.com/mutablelogic/go-llama/cache/test"
+	test "github.com/mutablelogic/go-llama/test"
 	assert "github.com/stretchr/testify/assert"
 )
 
