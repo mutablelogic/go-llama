@@ -48,7 +48,8 @@ Build the server with `make build`, then run it with `build/gollama run`. Models
 the user's cache folder, or in `--path` (`$LLAMA_CACHE`), which must exist. Turn engines off with
 `--no-llamacpp`, `--no-llamatts`, `--no-whisper` or `--no-parakeet`.
 
-`make client` builds `gollama` without the server, which needs none of the libraries.
+`make client` builds `gollama` without the server, which needs none of the libraries. Both have the commands which
+call a server, such as `gollama models`, `gollama model-download` and `gollama voice-create`, at `$GOLLAMA_ADDR`.
 
 Run `go vet` and the tests with `make test`, or the tests with the race detector with `make race-test`.
 The tests download models, once, to the user cache directory:

@@ -1,3 +1,5 @@
+//go:build !client
+
 package cmd_test
 
 import (
@@ -28,6 +30,7 @@ type command struct {
 	server.Cmd
 	ctx      context.Context
 	cacheDir func() (string, error)
+	endpoint string
 }
 
 func (c command) Context() context.Context { return c.ctx }
@@ -43,8 +46,14 @@ func (c command) CacheDir() (string, error) {
 	}
 	return c.cacheDir()
 }
+func (c command) IsTerm() int   { return 0 }
+func (c command) IsDebug() bool { return false }
 func (c command) ClientEndpoint() (string, []client.ClientOpt, error) {
-	return "http://localhost/api", []client.ClientOpt{client.OptTimeout(time.Second)}, nil
+	endpoint := c.endpoint
+	if endpoint == "" {
+		endpoint = "http://localhost/api"
+	}
+	return endpoint, []client.ClientOpt{client.OptTimeout(time.Second)}, nil
 }
 
 // parse returns the flags, embedded without a prefix, from the arguments
